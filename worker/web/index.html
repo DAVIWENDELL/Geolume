@@ -7,7 +7,7 @@
   <meta name="description" content="Envie um GeoJSON, confira o polígono no mapa e baixe mapa, memorial preliminar e resultado.">
   <link rel="icon" type="image/png" href="/assets/geolume-marca-transparente.png">
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=20261106-perfil">
   <!-- Leaflet clássico e opcional: se não carregar, a tela funciona sem o mapa. -->
   <script defer src="/vendor/leaflet/leaflet.js"></script>
   <script type="module" src="/js/app.js"></script>
@@ -20,7 +20,73 @@
       <span class="health-dot" aria-hidden="true"></span><span class="health-text">Verificando API…</span>
     </p>
     <div class="session" data-testid="session" hidden>
-      <span class="session-user" data-testid="session-user"></span>
+      <div class="perfil-wrap" data-perfil>
+        <button class="perfil" type="button" data-testid="perfil-botao"
+                aria-haspopup="dialog" aria-expanded="false" aria-controls="perfil-menu">
+          <span class="perfil-avatar" aria-hidden="true">
+            <img data-perfil-foto alt="" width="32" height="32" hidden>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" focusable="false">
+              <circle cx="12" cy="8" r="4.2"/>
+              <path d="M3.5 21c0-4.4 3.8-7.5 8.5-7.5s8.5 3.1 8.5 7.5z"/>
+            </svg>
+          </span>
+          <span class="session-user" data-testid="session-user"></span>
+          <span class="visually-hidden">: abrir perfil e acessibilidade</span>
+          <svg class="perfil-seta" viewBox="0 0 12 12" width="12" height="12" aria-hidden="true" focusable="false">
+            <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+
+        <div class="perfil-menu" id="perfil-menu" data-testid="perfil-menu" role="dialog"
+             aria-labelledby="perfil-menu-titulo" hidden>
+          <div class="perfil-menu-topo">
+            <span class="perfil-avatar perfil-avatar-grande" aria-hidden="true">
+              <img data-perfil-foto alt="" width="64" height="64" hidden>
+              <svg viewBox="0 0 24 24" width="36" height="36" fill="currentColor" focusable="false">
+                <circle cx="12" cy="8" r="4.2"/>
+                <path d="M3.5 21c0-4.4 3.8-7.5 8.5-7.5s8.5 3.1 8.5 7.5z"/>
+              </svg>
+            </span>
+            <div class="perfil-menu-quem">
+              <h2 id="perfil-menu-titulo" class="perfil-menu-email" data-perfil-email></h2>
+              <p class="perfil-menu-papel" data-perfil-papel></p>
+            </div>
+          </div>
+
+          <section class="perfil-secao" aria-labelledby="perfil-foto-titulo">
+            <h3 id="perfil-foto-titulo" class="perfil-secao-titulo">Foto de perfil</h3>
+            <div class="perfil-acoes">
+              <button class="btn btn-secondary" type="button" data-testid="perfil-foto-trocar">Trocar foto</button>
+              <button class="btn btn-quiet" type="button" data-testid="perfil-foto-remover" hidden>Remover foto</button>
+              <input id="perfil-input-foto" data-testid="perfil-input-foto" class="visually-hidden" type="file"
+                     accept="image/png,image/jpeg" tabindex="-1" aria-hidden="true">
+            </div>
+            <p class="hint">PNG ou JPEG, até 2 MB. A foto é recortada em quadrado.</p>
+            <p class="perfil-mensagem" data-testid="perfil-mensagem" role="status" aria-live="polite"></p>
+          </section>
+
+          <section class="perfil-secao" aria-labelledby="perfil-acess-titulo">
+            <h3 id="perfil-acess-titulo" class="perfil-secao-titulo">Acessibilidade</h3>
+            <fieldset class="perfil-texto">
+              <legend>Tamanho do texto</legend>
+              <div class="perfil-segmentos">
+                <label><input type="radio" name="perfil-texto" value="100" data-testid="perfil-texto-100" checked><span class="perfil-a1">A</span><span class="visually-hidden"> normal</span></label>
+                <label><input type="radio" name="perfil-texto" value="115" data-testid="perfil-texto-115"><span class="perfil-a2">A</span><span class="visually-hidden"> grande</span></label>
+                <label><input type="radio" name="perfil-texto" value="130" data-testid="perfil-texto-130"><span class="perfil-a3">A</span><span class="visually-hidden"> muito grande</span></label>
+              </div>
+            </fieldset>
+            <label class="perfil-chave">
+              <input type="checkbox" role="switch" data-testid="perfil-contraste">
+              <span class="perfil-chave-texto">Alto contraste<small>Texto mais escuro e bordas mais fortes</small></span>
+            </label>
+            <label class="perfil-chave">
+              <input type="checkbox" role="switch" data-testid="perfil-foco">
+              <span class="perfil-chave-texto">Foco bem visível<small>Contorno grosso ao navegar pelo teclado</small></span>
+            </label>
+            <p class="hint">Preferências guardadas só neste navegador.</p>
+          </section>
+        </div>
+      </div>
       <button class="btn btn-secondary" data-testid="logout" type="button">Sair</button>
     </div>
   </header>

@@ -26,9 +26,10 @@ FastAPI/Celery ◄────────────── Redis
 
 ### API e interface
 
-- `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas e arquivos estáticos.
+- `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas, foto de perfil e arquivos estáticos (`web_estatico.py`, com `Cache-Control: no-cache`).
+- `worker/avatar.py`: validação e normalização da foto de perfil (PNG 256 px, guardada em `users.avatar_png`).
 - `worker/web/`: HTML/CSS/JavaScript sem etapa de build.
-- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização e personalização da prancha.
+- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização, personalização da prancha e menu do perfil (`perfil.js`: foto e preferências de acessibilidade no `localStorage`).
 - `worker/web/vendor/leaflet/`: Leaflet 1.9.4 local.
 
 A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` é público; a documentação OpenAPI pública está desativada.
@@ -75,10 +76,11 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 
 - Sessão opaca em cookie `HttpOnly`, `Secure`, `SameSite=Lax`; somente hash do token no banco.
 - Senhas com hash scrypt e bloqueio após tentativas inválidas.
-- Todo POST exige `X-GeoLume-CSRF: 1` e validação de `Origin` quando presente.
+- Todo POST e DELETE exige `X-GeoLume-CSRF: 1` e validação de `Origin` quando presente.
 - Jobs e artefatos respeitam usuário/tenant; inexistente e não autorizado respondem 404.
 - Uploads são limitados antes e durante a leitura do multipart.
 - Logos são validadas pelo conteúdo, normalizadas para PNG e recebem nome derivado do job.
+- A foto de perfil é validada pelo conteúdo, regravada como PNG novo (sem metadados) e só acessível pelo próprio usuário (`/auth/me/avatar`).
 - Arquivos são abertos com validações contra links simbólicos/hard links.
 
 ## Verificação por camada

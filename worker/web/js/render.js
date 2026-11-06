@@ -2,6 +2,7 @@
 import { formatMetrics } from "./geo.js";
 import { camadaAtivavel, grupos, legendItems } from "./layers.js";
 import { HISTORICO_RESUMIDO, fileLinks, formatBytes, isTerminal, mensagemErro, normalizeStatus, statusLabel } from "./model.js";
+import { rotuloPapel } from "./perfil.js";
 import { pranchaTitle, responsavelLine } from "./prancha.js";
 
 const STEPS = ["queued", "started", "end"];
@@ -41,6 +42,26 @@ export function renderSession(root, user) {
   name.textContent = user ? user.email : "";
   if (user) name.dataset.role = user.role;
   else delete name.dataset.role;
+  root.querySelector("[data-perfil-email]").textContent = user ? user.email : "";
+  root.querySelector("[data-perfil-papel]").textContent = user ? rotuloPapel(user.role) : "";
+  renderAvatar(root, user?.avatar ?? null);
+}
+
+/** Foto do perfil (botão e menu); sem foto, ou se a imagem falhar, fica o ícone padrão. */
+export function renderAvatar(root, url) {
+  if (typeof url !== "string" || !url.startsWith("/auth/me/avatar?")) url = null; // só a rota da própria API
+  for (const img of root.querySelectorAll("[data-perfil-foto]")) {
+    if (url) {
+      img.onerror = () => { img.hidden = true; img.removeAttribute("src"); };
+      img.src = url;
+      img.hidden = false;
+    } else {
+      img.onerror = null;
+      img.removeAttribute("src");
+      img.hidden = true;
+    }
+  }
+  root.querySelector('[data-testid="perfil-foto-remover"]').hidden = !url;
 }
 
 export function renderMessage(root, text, kind) {

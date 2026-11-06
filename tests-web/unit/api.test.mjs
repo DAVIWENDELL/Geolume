@@ -224,3 +224,20 @@ test("403 nao chama onUnauthorized", async () => {
   await assert.rejects(createApi(impl, { onUnauthorized: () => chamadas++ }).listJobs());
   assert.equal(chamadas, 0);
 });
+
+test("enviarAvatar faz POST /auth/me/avatar com a foto no campo foto e o header CSRF", async () => {
+  const { impl, calls } = fakeFetch(() => json(200, { avatar: "/auth/me/avatar?v=1" }));
+  const foto = new File([new Uint8Array([137, 80])], "eu.png", { type: "image/png" });
+  assert.deepEqual(await createApi(impl).enviarAvatar(foto), { avatar: "/auth/me/avatar?v=1" });
+  assert.deepEqual([calls[0].method, calls[0].url], ["POST", "/auth/me/avatar"]);
+  assert.deepEqual([...calls[0].body.keys()], ["foto"]);
+  assert.equal(calls[0].body.get("foto").name, "eu.png");
+  assert.equal(calls[0].headers.get("X-GeoLume-CSRF"), "1");
+});
+
+test("removerAvatar faz DELETE /auth/me/avatar com o header CSRF", async () => {
+  const { impl, calls } = fakeFetch(() => new Response(null, { status: 204 }));
+  assert.deepEqual(await createApi(impl).removerAvatar(), {});
+  assert.deepEqual([calls[0].method, calls[0].url], ["DELETE", "/auth/me/avatar"]);
+  assert.equal(calls[0].headers.get("X-GeoLume-CSRF"), "1");
+});

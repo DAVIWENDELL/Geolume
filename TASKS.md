@@ -37,6 +37,7 @@ Legenda: `[ ]` pendente · `[x]` verificado no repositório · `[?]` precisa de 
 ## Próxima prioridade — experiência
 
 - [ ] Melhorar acessibilidade e UX pendentes sem alterar o contrato de jobs.
+- [x] Menu do perfil: foto de perfil no servidor (`/auth/me/avatar`) e acessibilidade (tamanho do texto, alto contraste, foco visível), com testes de API, unidade e E2E.
 - [ ] Confirmar o provedor de tiles para uso comercial antes de ativar satélite ou abrir tráfego de produção.
 - [ ] Refinar estados de erro e recuperação de jobs presos.
 - [ ] Separar claramente dados de demonstração de dados de cliente.

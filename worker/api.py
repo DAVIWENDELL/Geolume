@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from fastapi.staticfiles import StaticFiles
+from web_estatico import WebEstatico
 
 from celery_app import process_job
 from auth import (
@@ -34,17 +34,21 @@ from auth import (
     session_is_valid,
     verify_password,
 )
+from avatar import AVATAR_GRANDE, AVATAR_MAX_BYTES, normalizar_avatar
 from db import (
     claim_login_attempt,
     create_job as create_db_job,
     create_session,
     delete_session,
+    get_avatar,
+    get_avatar_updated_at,
     get_job_for,
     get_session_user,
     get_user_by_email,
     init_db,
     list_jobs_for,
     reset_login_failures,
+    set_avatar,
     set_task_id,
     touch_session,
     update_job,
@@ -68,6 +72,7 @@ LOGO_GRANDE = f"Logo maior que {LOGO_MAX_BYTES // (1024 * 1024)} MB."
 UPLOAD_LIMITES = {
     "/jobs": (MAX_UPLOAD_BYTES + MULTIPART_FOLGA, UPLOAD_GRANDE),
     "/jobs/async": (ENVIO_MAX_BYTES, f"Envio maior que {ENVIO_MAX_BYTES // (1024 * 1024)} MB."),
+    "/auth/me/avatar": (AVATAR_MAX_BYTES + MULTIPART_FOLGA, AVATAR_GRANDE),
 }
 
 # Códigos de InvalidInputError: só essas mensagens chegam ao cliente como vieram.
@@ -246,7 +251,7 @@ class Credenciais(BaseModel):
 
 
 @app.post("/auth/login", dependencies=[Depends(check_csrf)])
-def login(credenciais: Credenciais, response: Response) -> dict[str, str]:
+def login(credenciais: Credenciais, response: Response) -> dict[str, str | None]:
     invalido = HTTPException(status_code=401, detail="E-mail ou senha inválidos")
     usuario = get_user_by_email(normalize_email(credenciais.email))
     if not usuario:
@@ -270,7 +275,7 @@ def login(credenciais: Credenciais, response: Response) -> dict[str, str]:
         httponly=True,
         samesite="lax",
     )
-    return {"email": usuario["email"], "role": usuario["role"]}
+    return {"email": usuario["email"], "role": usuario["role"], "avatar": _avatar_url(usuario.get("avatar_updated_at"))}
 
 
 @app.post("/auth/logout", status_code=204, dependencies=[Depends(check_csrf)])
@@ -282,8 +287,51 @@ def logout(request: Request, user: dict = Depends(current_user)) -> Response:
 
 
 @app.get("/auth/me")
-def me(user: dict = Depends(current_user)) -> dict[str, str]:
-    return {"email": user["email"], "role": user["role"]}
+def me(user: dict = Depends(current_user)) -> dict[str, str | None]:
+    return {"email": user["email"], "role": user["role"], "avatar": _avatar_url(get_avatar_updated_at(user["user_id"]))}
+
+
+# ---- Foto de perfil -----------------------------------------------------
+# Sempre a do usuário da sessão (nada de id na URL); guardada no banco já normalizada.
+
+
+def _avatar_url(atualizada_em: datetime | None) -> str | None:
+    """URL versionada pela data da troca: o navegador pode guardar a imagem sem ficar com a antiga."""
+    if atualizada_em is None:
+        return None
+    return f"/auth/me/avatar?v={int(atualizada_em.timestamp() * 1000)}"
+
+
+@app.get("/auth/me/avatar")
+def ler_avatar(user: dict = Depends(current_user)) -> Response:
+    foto = get_avatar(user["user_id"])
+    if not foto:
+        raise HTTPException(status_code=404, detail="Foto não disponível")
+    return Response(
+        content=foto["png"],
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/auth/me/avatar", dependencies=[Depends(check_csrf)])
+def enviar_avatar(foto: UploadFile = File(...), user: dict = Depends(current_user)) -> dict[str, str | None]:
+    conteudo = foto.file.read(AVATAR_MAX_BYTES + 1)
+    if len(conteudo) > AVATAR_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=AVATAR_GRANDE)
+    try:
+        png = normalizar_avatar(conteudo)
+    except InvalidInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    agora = _now()
+    set_avatar(user["user_id"], png, agora)
+    return {"avatar": _avatar_url(agora)}
+
+
+@app.delete("/auth/me/avatar", status_code=204, dependencies=[Depends(check_csrf)])
+def remover_avatar(user: dict = Depends(current_user)) -> Response:
+    set_avatar(user["user_id"], None, _now())
+    return Response(status_code=204)
 
 
 # ---- Camadas ------------------------------------------------------------
@@ -620,5 +668,5 @@ def _open_validated(caminho: Path):
     return arquivo
 
 
-app.mount("/", StaticFiles(directory="/app/web", html=True), name="web")
+app.mount("/", WebEstatico(directory="/app/web", html=True), name="web")
 

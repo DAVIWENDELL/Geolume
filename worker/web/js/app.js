@@ -4,6 +4,7 @@ import { parseGeoJsonPreview, parseMetrics } from "./geo.js";
 import { CATALOGO_VAZIO, parseCatalogo } from "./layers.js";
 import { createMapView } from "./map.js";
 import { etapaArquivo, historicoVisivel, isCurrent, mensagemErro, motivoProcessar, isTerminal, normalizeStatus, summarize, validateUpload } from "./model.js";
+import { aplicarPreferencias, lerPreferencias, salvarPreferencias, validarFoto } from "./perfil.js";
 import { createPoller } from "./poller.js";
 import {
   LAYOUTS,
@@ -20,6 +21,7 @@ import {
   markSelectedRow,
   renderAmostraPoligono,
   renderArquivo,
+  renderAvatar,
   renderCamadasPanel,
   renderDetail,
   renderEstiloCards,
@@ -74,6 +76,15 @@ const ui = {
   loginMessage: $("login-message"),
   session: $("session"),
   logout: $("logout"),
+  perfil: document.querySelector("[data-perfil]"),
+  perfilBotao: $("perfil-botao"),
+  perfilMenu: $("perfil-menu"),
+  perfilTrocar: $("perfil-foto-trocar"),
+  perfilRemover: $("perfil-foto-remover"),
+  perfilInput: $("perfil-input-foto"),
+  perfilMensagem: $("perfil-mensagem"),
+  perfilContraste: $("perfil-contraste"),
+  perfilFoco: $("perfil-foco"),
   pranchaForm: $("prancha-form"),
   pranchaHead: $("prancha-head"),
   pranchaMessage: $("prancha-message"),
@@ -639,6 +650,9 @@ function signOut(message = "", kind = "error") {
   ui.jobsError.hidden = true;
   ui.jobsErrorText.textContent = "";
 
+  fecharPerfil();
+  ui.perfilInput.value = "";
+  renderMessage(ui.perfilMensagem, "");
   renderSession(ui.session, null);
   ui.app.hidden = true;
   ui.login.hidden = false;
@@ -678,6 +692,118 @@ ui.logout.addEventListener("click", async () => {
   }
   signOut(message, kind);
 });
+
+// ---- Perfil: foto e acessibilidade --------------------------------------
+// Preferências de acessibilidade só neste navegador; a foto fica na conta (servidor).
+
+let armazenamento = null;
+try {
+  armazenamento = window.localStorage;
+} catch {
+  armazenamento = null; // dados do site bloqueados: as preferências valem até recarregar
+}
+let preferencias = lerPreferencias(armazenamento);
+const TEXTO_RADIOS = [...document.querySelectorAll('input[name="perfil-texto"]')];
+
+function mostrarPreferencias() {
+  aplicarPreferencias(document.documentElement, preferencias);
+  for (const radio of TEXTO_RADIOS) radio.checked = radio.value === preferencias.texto;
+  ui.perfilContraste.checked = preferencias.contraste;
+  ui.perfilFoco.checked = preferencias.foco;
+}
+
+function mudarPreferencia(mudanca) {
+  preferencias = { ...preferencias, ...mudanca };
+  salvarPreferencias(armazenamento, preferencias);
+  mostrarPreferencias();
+}
+
+function abrirPerfil() {
+  ui.perfilMenu.hidden = false;
+  ui.perfilBotao.setAttribute("aria-expanded", "true");
+  ui.perfilTrocar.focus();
+}
+
+function fecharPerfil({ devolverFoco = false } = {}) {
+  if (ui.perfilMenu.hidden) return;
+  ui.perfilMenu.hidden = true;
+  ui.perfilBotao.setAttribute("aria-expanded", "false");
+  if (devolverFoco) ui.perfilBotao.focus();
+}
+
+function perfilOcupado(ocupado) {
+  ui.perfilTrocar.disabled = ocupado;
+  ui.perfilRemover.disabled = ocupado;
+}
+
+ui.perfilBotao.addEventListener("click", () => (ui.perfilMenu.hidden ? abrirPerfil() : fecharPerfil()));
+ui.perfil.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !ui.perfilMenu.hidden) {
+    event.stopPropagation();
+    fecharPerfil({ devolverFoco: true });
+  }
+});
+// Fecha ao clicar fora ou quando o foco sai do menu (o seletor de arquivo do sistema não conta).
+document.addEventListener("pointerdown", (event) => {
+  if (!ui.perfil.contains(event.target)) fecharPerfil();
+});
+ui.perfil.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !ui.perfil.contains(event.relatedTarget)) fecharPerfil();
+});
+
+for (const radio of TEXTO_RADIOS) {
+  radio.addEventListener("change", () => radio.checked && mudarPreferencia({ texto: radio.value }));
+}
+ui.perfilContraste.addEventListener("change", () => mudarPreferencia({ contraste: ui.perfilContraste.checked }));
+ui.perfilFoco.addEventListener("change", () => mudarPreferencia({ foco: ui.perfilFoco.checked }));
+
+ui.perfilTrocar.addEventListener("click", () => ui.perfilInput.click());
+ui.perfilInput.addEventListener("change", async () => {
+  const foto = ui.perfilInput.files?.[0];
+  ui.perfilInput.value = "";
+  if (!foto) return;
+  const erro = validarFoto(foto);
+  if (erro) {
+    renderMessage(ui.perfilMensagem, erro, "error");
+    return;
+  }
+  const session = state.session;
+  perfilOcupado(true);
+  renderMessage(ui.perfilMensagem, "Enviando a foto…");
+  try {
+    const { avatar } = await api.enviarAvatar(foto);
+    if (session !== state.session) return;
+    state.user = { ...state.user, avatar };
+    renderAvatar(ui.session, avatar);
+    renderMessage(ui.perfilMensagem, "Foto atualizada.", "ok");
+  } catch (err) {
+    if (session !== state.session || err.status === 401) return; // 401: onUnauthorized já levou ao login
+    renderMessage(ui.perfilMensagem, `Não foi possível trocar a foto: ${mensagemErro(err.message)}`, "error");
+  } finally {
+    perfilOcupado(false);
+  }
+});
+
+ui.perfilRemover.addEventListener("click", async () => {
+  const session = state.session;
+  perfilOcupado(true);
+  try {
+    await api.removerAvatar();
+    if (session !== state.session) return;
+    state.user = { ...state.user, avatar: null };
+    renderAvatar(ui.session, null);
+    renderMessage(ui.perfilMensagem, "Foto removida.", "ok");
+    perfilOcupado(false);
+    ui.perfilTrocar.focus(); // o botão "Remover" sumiu; o foco não pode ficar no vazio
+  } catch (err) {
+    if (session !== state.session || err.status === 401) return;
+    renderMessage(ui.perfilMensagem, `Não foi possível remover a foto: ${mensagemErro(err.message)}`, "error");
+  } finally {
+    perfilOcupado(false);
+  }
+});
+
+mostrarPreferencias();
 
 // ---- Ciclo de vida ------------------------------------------------------
 
