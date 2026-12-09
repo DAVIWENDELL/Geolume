@@ -1,6 +1,7 @@
 import { test, expect, request as playwrightRequest } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { abrirJob, abrirPainel, alvoMinimo, escolherEstilo, sair } from "./helpers.mjs";
 
 // Camadas do mapa: mapa-base, polígono, transparência, enquadrar, legenda e falha dos tiles.
 test.describe.configure({ mode: "serial" });
@@ -35,13 +36,14 @@ function externas(page) {
 
 const polygon = (page) => page.getByTestId("preview-map").locator("path.geolume-poligono");
 const tilesNaTela = (page) => page.getByTestId("preview-map").locator("img.leaflet-tile");
-const row = (page, taskId) => page.locator(`[data-testid="jobs-row"][data-task-id="${taskId}"]`);
 const legenda = (page) => page.getByTestId("map-legend").locator("li");
 
+/** Arquivo escolhido e aba Camadas aberta. */
 async function comGeometria(page, nome = "gleba_rural_exemplo.geojson") {
   await page.goto("/");
   await page.getByTestId("upload-input").setInputFiles(fixture(nome));
   await expect(polygon(page)).toHaveCount(1);
+  await abrirPainel(page, "camadas");
 }
 
 /** O polígono está dentro do mapa e ocupa boa parte dele. */
@@ -97,6 +99,7 @@ test("sem geometria o painel de camadas fica oculto e nenhum tile é pedido", as
   const tiles = await stubTiles(page);
   await page.goto("/");
   await expect(page.getByTestId("app")).toBeVisible();
+  await abrirPainel(page, "camadas");
   await expect(page.getByTestId("map-tools")).toBeHidden();
   expect(tiles).toHaveLength(0);
 });
@@ -157,8 +160,7 @@ test("sem mapa-base remove os tiles, para de pedir tiles e mantém o polígono",
   await expect(polygon(page)).toHaveCount(1);
   await expect(legenda(page).first()).toHaveText("Mapa-base: nenhum");
   const antes = tiles.length;
-  await page.locator(".leaflet-control-zoom-out").click();
-  await page.locator(".leaflet-control-zoom-in").click();
+  await afastar(page, 1); // outro nível de zoom: os tiles do nível anterior viriam do cache do navegador, sem requisição
   await page.waitForTimeout(500);
   expect(tiles.length).toBe(antes);
 
@@ -181,7 +183,7 @@ test("ocultar e mostrar o polígono atualiza mapa e legenda", async ({ page }) =
 test("transparência muda só o preenchimento; o contorno continua visível", async ({ page }) => {
   await stubTiles(page);
   await comGeometria(page);
-  await page.getByTestId("prancha-form").locator("summary").click();
+  await abrirPainel(page, "textos");
   const slider = page.getByTestId("prancha-input-alfa");
   await slider.fill("0");
   await expect(page.getByTestId("prancha-alfa-valor")).toHaveText("0%");
@@ -251,14 +253,15 @@ test("troca rápida de job mantém as escolhas e não mistura geometrias", async
   await stubTiles(page);
   await page.goto("/");
   const [jobA, jobB] = jobs;
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(polygon(page)).toHaveCount(1);
+  await abrirPainel(page, "camadas");
   await page.getByLabel("Sem mapa-base").check();
   const shapeA = await polygon(page).getAttribute("d");
 
-  await row(page, jobB).click();
-  await row(page, jobA).click();
-  await row(page, jobB).click();
+  await abrirJob(page, jobB);
+  await abrirJob(page, jobA);
+  await abrirJob(page, jobB);
   await expect(page.getByTestId("detail-task-id")).toHaveText(jobB);
   await expect(page.getByTestId("preview-message")).toHaveText("Job selecionado: gleba_rural_exemplo.geojson.");
   await expect(polygon(page)).toHaveCount(1);
@@ -268,7 +271,7 @@ test("troca rápida de job mantém as escolhas e não mistura geometrias", async
   await expect(tilesNaTela(page)).toHaveCount(0);
 
   await page.getByLabel("Polígono do imóvel").uncheck();
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(page.getByTestId("preview-message")).toHaveText("Job selecionado: lote_boa_vista.geojson.");
   await expect(polygon(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Enquadrar polígono" }).click(); // enquadra mesmo oculto
@@ -293,12 +296,13 @@ test("logout volta as camadas ao padrão", async ({ browser, baseURL }) => {
   await entrar();
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
   await expect(polygon(page)).toHaveCount(1);
+  await abrirPainel(page, "camadas");
   await page.getByLabel("Sem mapa-base").check();
   await page.getByLabel("Polígono do imóvel").uncheck();
-  await page.getByTestId("prancha-form").locator("summary").click();
+  await abrirPainel(page, "textos");
   await page.getByTestId("prancha-input-alfa").fill("75");
 
-  await page.getByTestId("logout").click();
+  await sair(page);
   await expect(page.getByTestId("login")).toBeVisible();
   await expect(page.getByTestId("map-tools")).toBeHidden();
   await entrar();
@@ -319,6 +323,7 @@ test("falha ao carregar o Leaflet mantém o painel de camadas oculto", async ({ 
   await page.goto("/");
   await page.getByTestId("upload-input").setInputFiles(fixture("lote_simples.geojson"));
   await expect(page.getByTestId("preview-message")).toContainText("Mapa indisponível");
+  await abrirPainel(page, "camadas");
   await expect(page.getByTestId("map-tools")).toBeHidden();
   await expect(page.getByTestId("upload-submit")).toBeEnabled();
   expect(errors).toEqual([]);
@@ -332,7 +337,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
     await page.setViewportSize({ width, height });
     await comGeometria(page);
     await expect(page.getByTestId("map-tools")).toBeVisible();
-    // Abre "Outras camadas": os itens recolhidos também precisam caber e ter 44 px quando visíveis.
+    // Abre "Outras camadas": os itens recolhidos também precisam caber e ter o alvo mínimo quando visíveis.
     await page.getByTestId("camadas-mais").locator("summary").click();
     await expect(page.locator('[data-camada-id="satelite"]')).toBeVisible();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -342,7 +347,7 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
       const box = await alvos.nth(i).boundingBox();
       expect(box.x, `alvo ${i}`).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, `alvo ${i}`).toBeLessThanOrEqual(width);
-      expect(box.height, `alvo ${i}`).toBeGreaterThanOrEqual(44);
+      expect(box.height, `alvo ${i}`).toBeGreaterThanOrEqual(alvoMinimo(width));
     }
     expect(errors).toEqual([]);
   });
@@ -490,8 +495,7 @@ test("amostra do polígono na legenda acompanha o estilo escolhido", async ({ pa
   let atual = await amostra();
   expect(atual.legenda).toBe(atual.mapa);
 
-  await page.getByTestId("prancha-form").locator("summary").click();
-  await page.locator('[data-testid="estilo-card"][data-estilo="pb"] input').check();
+  await escolherEstilo(page, "pb");
   await expect.poll(async () => (await amostra()).mapa).toBe("rgb(0, 0, 0)");
   atual = await amostra();
   expect(atual.legenda).toBe(atual.mapa);

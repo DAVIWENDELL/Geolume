@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { abrirJob, abrirPainel } from "./helpers.mjs";
 
 const fixture = (name) => fileURLToPath(new URL(`../../worker/tests/fixtures/${name}`, import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -209,8 +210,6 @@ test("area e perimetro aparecem junto do mapa depois do processamento", async ({
   await expect(page.getByTestId("preview-message")).toContainText("lote_simples.geojson");
 });
 
-const row = (page, taskId) => page.locator(`[data-testid="jobs-row"][data-task-id="${taskId}"]`);
-
 /** Envia e espera o estado final; devolve o task_id. */
 async function processFile(page, name, final = "Concluído") {
   await page.getByTestId("upload-input").setInputFiles(fixture(name));
@@ -251,13 +250,13 @@ test("dois jobs consecutivos: cada um recupera a propria geometria do historico"
   page.on("response", (res) => res.url().endsWith("/input") && inputs.push([res.url(), res.status(), res.headers()["content-type"]]));
   const message = page.getByTestId("preview-message");
 
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(message).toHaveText("Job selecionado: lote_boa_vista.geojson.");
   await expectFitted(page);
   await expectMetricsOf(page, request, jobA);
   const shapeA = await polygon(page).getAttribute("d");
 
-  await row(page, jobB).click();
+  await abrirJob(page, jobB);
   await expect(message).toHaveText("Job selecionado: gleba_rural_exemplo.geojson.");
   await expectFitted(page);
   await expectMetricsOf(page, request, jobB);
@@ -268,7 +267,7 @@ test("dois jobs consecutivos: cada um recupera a propria geometria do historico"
     [expect.stringContaining(`/jobs/${jobB}/input`), 200, "application/geo+json"],
   ]);
   // Voltar ao A usa o cache: mesma geometria, sem nova requisição.
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(message).toHaveText("Job selecionado: lote_boa_vista.geojson.");
   await expect.poll(() => polygon(page).getAttribute("d")).toBe(shapeA);
   expect(inputs).toHaveLength(2);
@@ -286,11 +285,11 @@ test("troca rapida entre jobs nao mistura geometrias", async ({ page }) => {
   await page.goto("/");
   const message = page.getByTestId("preview-message");
 
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(message).toHaveText("Carregando a geometria de lote_boa_vista.geojson…");
   await expect(polygon(page)).toHaveCount(0);
 
-  await row(page, jobB).click();
+  await abrirJob(page, jobB);
   await expect(message).toHaveText("Job selecionado: gleba_rural_exemplo.geojson.");
   await expectFitted(page);
   const shapeB = await polygon(page).getAttribute("d");
@@ -303,7 +302,7 @@ test("troca rapida entre jobs nao mistura geometrias", async ({ page }) => {
   await expect(polygon(page)).toHaveCount(1);
   expect(await polygon(page).getAttribute("d")).toBe(shapeB);
 
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(message).toHaveText("Job selecionado: lote_boa_vista.geojson.");
   await expectFitted(page);
   expect(await polygon(page).getAttribute("d")).not.toBe(shapeB);
@@ -318,7 +317,7 @@ test("job falho mostra o motivo pela geometria original", async ({ page, request
   expect(res.headers()["content-type"]).toBe("application/geo+json");
 
   await page.reload();
-  await row(page, failed).click();
+  await abrirJob(page, failed);
   const message = page.getByTestId("preview-message");
   await expect(message).toContainText("autointersecao.geojson: O polígono é inválido");
   await expect(message).toHaveAttribute("data-kind", "error");
@@ -337,7 +336,7 @@ test("job inexistente e arquivo original ausente", async ({ page, request }) => 
     route.fulfill({ status: 404, json: { detail: "Arquivo original não disponível" } }),
   );
   await page.goto("/");
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   const message = page.getByTestId("preview-message");
   await expect(message).toHaveText("O GeoJSON original deste job não está disponível no servidor.");
   await expect(polygon(page)).toHaveCount(0);
@@ -348,15 +347,15 @@ test("falha de rede ao buscar a geometria permite tentar de novo", async ({ page
   await stubTiles(page);
   await page.route(new RegExp(`/jobs/${jobA}/input$`), (route) => route.abort());
   await page.goto("/");
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   const message = page.getByTestId("preview-message");
   await expect(message).toContainText("Não foi possível carregar a geometria deste job (API indisponível)");
   await expect(message).toHaveAttribute("data-kind", "error");
 
   await page.unroute(new RegExp(`/jobs/${jobA}/input$`));
-  await row(page, jobB).click();
+  await abrirJob(page, jobB);
   await expectFitted(page);
-  await row(page, jobA).click();
+  await abrirJob(page, jobA);
   await expect(message).toHaveText("Job selecionado: lote_boa_vista.geojson.");
   await expectFitted(page);
 });
@@ -366,7 +365,7 @@ for (const [width, height] of [[1440, 900], [375, 812]]) {
     await stubTiles(page);
     await page.setViewportSize({ width, height });
     await page.goto("/");
-    await row(page, jobB).click();
+    await abrirJob(page, jobB);
     await expect(page.getByTestId("preview-message")).toHaveText("Job selecionado: gleba_rural_exemplo.geojson.");
     await expectFitted(page);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -377,7 +376,7 @@ for (const [width, height] of [[1440, 900], [375, 812]]) {
 test("job do historico mostra geometria e metricas depois de recarregar", async ({ page, request }) => {
   await stubTiles(page);
   await page.goto("/");
-  await row(page, completedTaskId).click();
+  await abrirJob(page, completedTaskId);
   await expect(page.getByTestId("detail-task-id")).toHaveText(completedTaskId);
   await expect(page.getByTestId("preview-message")).toHaveText("Job selecionado: lote_simples.geojson.");
   await expectFitted(page);
@@ -414,6 +413,7 @@ test("falha ao carregar o Leaflet nao quebra a tela", async ({ page }) => {
   await page.route(/\/vendor\/leaflet\/leaflet\.js$/, (route) => route.abort());
   await page.goto("/");
   await expect(page.getByTestId("health")).toContainText("API online");
+  await abrirPainel(page, "historico");
   await expect(page.getByTestId("jobs-row").first()).toBeVisible();
 
   await page.getByTestId("upload-input").setInputFiles(fixture("lote_simples.geojson"));

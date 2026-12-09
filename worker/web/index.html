@@ -4,250 +4,381 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>GeoLume — Mapas e memoriais</title>
-  <meta name="description" content="Envie um GeoJSON, confira o polígono no mapa e baixe mapa, memorial preliminar e resultado.">
+  <meta name="description" content="Envie um GeoJSON, personalize a prancha e baixe mapa, memorial preliminar e resultado.">
   <link rel="icon" type="image/png" href="/assets/geolume-marca-transparente.png">
+  <link rel="preload" href="/vendor/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/styles.css">
   <!-- Leaflet clássico e opcional: se não carregar, a tela funciona sem o mapa. -->
   <script defer src="/vendor/leaflet/leaflet.js"></script>
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-  <header class="topbar">
-    <img class="topbar-logo" src="/assets/geolume-logo-transparente.png" alt="GeoLume" width="160" height="54">
-    <h1 class="topbar-title">Mapas e memoriais</h1>
-    <p class="health" data-testid="health" data-state="checking" role="status" aria-live="polite">
-      <span class="health-dot" aria-hidden="true"></span><span class="health-text">Verificando API…</span>
-    </p>
-    <div class="session" data-testid="session" hidden>
-      <span class="session-user" data-testid="session-user"></span>
-      <button class="btn btn-secondary" data-testid="logout" type="button">Sair</button>
+  <header class="topo">
+    <img class="topo-logo" src="/assets/geolume-logo-transparente.png" alt="GeoLume" width="160" height="54">
+    <h1 class="visually-hidden">GeoLume — mapas e memoriais</h1>
+
+    <!-- Só com sessão: documento atual, ações e perfil. -->
+    <div class="topo-app" data-so-app hidden>
+      <div class="topo-doc">
+        <p class="topo-titulo"><span data-topo-titulo></span>
+          <button class="btn-icone btn-mini" type="button" data-abrir-textos aria-label="Editar o nome do projeto" data-dica="Editar o nome"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#pencil"></use></svg></button></p>
+        <p class="topo-arquivo" data-topo-arquivo></p>
+      </div>
+      <p class="selo" data-topo-selo data-tom="neutro"><svg class="ico selo-neutro" aria-hidden="true"><use href="/vendor/lucide/icons.svg#info"></use></svg><svg class="ico selo-ok" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-check"></use></svg><svg class="ico selo-alerta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#triangle-alert"></use></svg><svg class="ico selo-erro" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-x"></use></svg><svg class="ico selo-ativo" aria-hidden="true"><use href="/vendor/lucide/icons.svg#loader-circle"></use></svg><span data-topo-selo-texto></span></p>
+
+      <div class="topo-acoes">
+        <button class="btn" type="button" data-foco aria-pressed="false" aria-label="Pré-visualização" data-dica="Mostrar só a prancha"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#eye"></use></svg><span class="btn-texto">Pré-visualização</span></button>
+        <button class="btn btn-primario" data-testid="upload-submit" type="button" aria-describedby="envio-motivo" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#play"></use></svg><span data-submit-texto>Processar</span></button>
+        <div class="menu" data-menu="exportar">
+          <button class="btn btn-contorno" type="button" data-menu-botao data-testid="exportar" aria-expanded="false" aria-controls="menu-exportar" aria-label="Exportar documentos" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#download"></use></svg><span class="btn-texto">Exportar</span><svg class="ico ico-p" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></button>
+          <div class="menu-lista" id="menu-exportar" data-menu-lista data-exportar-lista hidden></div>
+        </div>
+        <a class="btn" data-memorial data-testid="memorial" role="link" aria-disabled="true" aria-label="Memorial descritivo preliminar" data-dica="Baixar o memorial preliminar"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#file-text"></use></svg><span class="btn-texto">Memorial</span></a>
+        <button class="btn" type="button" data-nav-atalho="historico" aria-label="Histórico" data-dica="Processamentos recentes"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#history"></use></svg><span class="btn-texto">Histórico</span></button>
+        <div class="menu" data-menu="perfil" data-testid="session" hidden>
+          <button class="perfil" type="button" data-menu-botao data-testid="perfil" aria-expanded="false" aria-controls="menu-perfil" aria-label="Menu do usuário"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#user"></use></svg></button>
+          <div class="menu-lista" id="menu-perfil" data-menu-lista hidden>
+            <p class="perfil-email" data-testid="session-user"></p>
+            <p class="perfil-papel" data-perfil-papel></p>
+            <button class="menu-item" data-testid="logout" type="button"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#log-out"></use></svg><span>Sair</span></button>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
   <!-- Sem sessão, só o login aparece; a operação abre depois de GET /auth/me ou do login. -->
   <main class="login-wrap" data-testid="login" hidden>
-    <section class="panel login" aria-labelledby="login-title">
-      <h2 id="login-title">Entrar</h2>
-      <p class="hint">Use o e-mail e a senha cadastrados pelo administrador.</p>
+    <section class="login" aria-labelledby="login-title">
+      <h2 id="login-title">Entrar no GeoLume</h2>
+      <p class="dica">Use o e-mail e a senha cadastrados pelo administrador.</p>
       <form data-login-form method="post" action="/auth/login">
-        <label for="login-email">E-mail</label>
-        <input id="login-email" data-testid="login-email" type="email" autocomplete="username" required>
-        <label for="login-password">Senha</label>
-        <input id="login-password" data-testid="login-password" type="password" autocomplete="current-password" required>
+        <label class="rotulo" for="login-email">E-mail</label>
+        <input class="campo" id="login-email" data-testid="login-email" type="email" autocomplete="username" required>
+        <label class="rotulo" for="login-password">Senha</label>
+        <input class="campo" id="login-password" data-testid="login-password" type="password" autocomplete="current-password" required>
         <p class="login-message" data-testid="login-message" role="status" aria-live="polite"></p>
-        <button class="btn btn-primary" data-testid="login-submit" type="submit">Entrar</button>
+        <button class="btn btn-primario btn-largo" data-testid="login-submit" type="submit">Entrar</button>
       </form>
     </section>
   </main>
 
-  <!-- Desktop: fluxo à esquerda (arquivo → prancha → processar) e mapa + resultado à direita;
-       histórico embaixo. Mobile: uma coluna, com o mapa logo depois do arquivo (ver styles.css). -->
-  <main class="layout" data-testid="app" hidden>
-    <div class="col-fluxo">
-      <section class="panel etapa etapa-arquivo" aria-labelledby="upload-title">
-        <h2 id="upload-title"><span class="etapa-num" aria-hidden="true">1</span>Escolha o arquivo GeoJSON</h2>
-        <p class="hint">Um polígono por arquivo, até 10 MB.</p>
+  <!-- Editor: navegação | painel esquerdo | prancha e resultado | propriedades. Abaixo de 1024 px vira
+       uma coluna e a navegação desce para o rodapé (ver styles.css). Painéis e abas: js/shell.js. -->
+  <main class="editor" data-testid="app" data-so-app hidden>
+    <nav class="rail" aria-label="Navegação principal">
+      <ul>
+        <li><button class="rail-item" type="button" data-nav="projeto" data-dica="Projeto"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#folder"></use></svg><span class="rail-texto">Projeto</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="modelos" data-dica="Modelos"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layout-template"></use></svg><span class="rail-texto">Modelos</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="historico" data-dica="Histórico"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#history"></use></svg><span class="rail-texto">Histórico</span></button></li>
+      </ul>
+      <ul class="rail-grupo" aria-label="Propriedades da prancha">
+        <li><button class="rail-item" type="button" data-nav="textos" data-dica="Textos"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#type"></use></svg><span class="rail-texto">Textos</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="camadas" data-dica="Camadas"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layers"></use></svg><span class="rail-texto">Camadas</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="estilo" data-dica="Estilo"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#palette"></use></svg><span class="rail-texto">Estilo</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="identidade" data-dica="Identidade"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#image"></use></svg><span class="rail-texto">Identidade</span></button></li>
+      </ul>
+      <ul class="rail-fim">
+        <li><button class="rail-item" type="button" data-nav="ajuda" data-dica="Ajuda"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-question-mark"></use></svg><span class="rail-texto">Ajuda</span></button></li>
+        <li class="rail-so-desktop"><button class="rail-item rail-recolher" type="button" data-rail-recolher aria-expanded="true" aria-label="Recolher a navegação"><svg class="ico ico-recolher" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevrons-left"></use></svg><svg class="ico ico-expandir" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevrons-right"></use></svg></button></li>
+      </ul>
+    </nav>
 
-        <label class="drop" data-testid="upload-drop" for="upload-input">
-          <span class="drop-corner tl" aria-hidden="true"></span>
-          <span class="drop-corner tr" aria-hidden="true"></span>
-          <span class="drop-corner bl" aria-hidden="true"></span>
-          <span class="drop-corner br" aria-hidden="true"></span>
-          <strong>Arraste o GeoJSON para cá</strong>
-          <span class="drop-sub">ou <u>escolha um arquivo</u> do computador</span>
-          <input id="upload-input" data-testid="upload-input" class="visually-hidden" type="file" accept=".geojson,application/geo+json">
-        </label>
+    <aside class="lado lado-esquerdo" data-lado="esquerda" aria-label="Painel de trabalho">
+      <section class="painel" data-painel="projeto" aria-labelledby="upload-title">
+        <header class="painel-topo"><div><h2 id="upload-title">Projeto</h2><p class="dica">Um polígono por arquivo, até 10 MB.</p></div><button class="btn-icone" type="button" data-fechar="esquerda" aria-label="Fechar o painel"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x"></use></svg></button></header>
+        <div class="painel-corpo">
+          <label class="drop" data-testid="upload-drop" for="upload-input">
+            <svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#upload"></use></svg>
+            <strong>Arraste o GeoJSON para cá</strong>
+            <span>ou <u>escolha no computador</u></span>
+            <input id="upload-input" data-testid="upload-input" class="visually-hidden" type="file" accept=".geojson,application/geo+json">
+          </label>
 
-        <div class="arquivo" data-arquivo data-estado="vazio">
-          <h3 class="etapa-sub"><span class="etapa-num" aria-hidden="true">2</span>Arquivo e validação</h3>
-          <p class="upload-file" data-testid="upload-file">Nenhum arquivo selecionado</p>
-          <p class="arquivo-status" data-testid="arquivo-status">Escolha um arquivo GeoJSON para começar.</p>
-        </div>
-      </section>
-
-      <section class="panel etapa etapa-prancha" aria-labelledby="prancha-titulo">
-        <h2 id="prancha-titulo"><span class="etapa-num" aria-hidden="true">3</span>Personalize a prancha</h2>
-        <p class="hint">Opcional. Muda só o mapa.pdf; o memorial não muda.</p>
-        <details class="prancha-form" data-testid="prancha-form">
-          <summary>Personalizar prancha (opcional)</summary>
-          <div class="prancha-fields">
-            <h3 class="prancha-grupo">Identificação</h3>
-            <label for="prancha-projeto">Nome do projeto</label>
-            <input id="prancha-projeto" data-testid="prancha-input-projeto" type="text" maxlength="100" autocomplete="off">
-            <label for="prancha-responsavel">Responsável técnico</label>
-            <input id="prancha-responsavel" data-testid="prancha-input-responsavel" type="text" maxlength="100" autocomplete="off">
-            <label for="prancha-logo">Logo da empresa <span class="hint-inline">(PNG ou JPEG, até 2 MB)</span></label>
-            <input id="prancha-logo" data-testid="prancha-input-logo" type="file" accept="image/png,image/jpeg">
-            <button class="btn btn-quiet" type="button" data-testid="prancha-logo-remove" hidden>Remover logo</button>
-
-            <h3 class="prancha-grupo">Polígono</h3>
-            <!-- Cartões montados por renderEstiloCards a partir dos estilos de GET /camadas. -->
-            <fieldset class="prancha-estilos" data-testid="prancha-estilos">
-              <legend>Estilo do polígono</legend>
-              <div class="prancha-estilos-cards" data-estilos-cards></div>
-            </fieldset>
-            <div class="prancha-cores">
-              <label class="prancha-cor">Cor principal (contorno)
-                <input data-testid="prancha-input-contorno" type="color" value="#c80000"></label>
-              <label class="prancha-cor">Cor de preenchimento
-                <input data-testid="prancha-input-preenchimento" type="color" value="#ffc800"></label>
+          <div class="arquivo" data-arquivo data-estado="vazio">
+            <svg class="ico arquivo-ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#file-box"></use></svg>
+            <div class="arquivo-texto">
+              <p class="upload-file" data-testid="upload-file">Nenhum arquivo selecionado</p>
+              <p class="arquivo-status" data-testid="arquivo-status">Escolha um arquivo GeoJSON para começar.</p>
             </div>
-            <div class="prancha-alfa">
-              <label for="prancha-alfa">Opacidade do preenchimento (entra no PDF)</label>
-              <input id="prancha-alfa" data-testid="prancha-input-alfa" type="range" min="0" max="100" step="1" value="35">
-              <output for="prancha-alfa" data-testid="prancha-alfa-valor">35%</output>
-            </div>
-
-            <h3 class="prancha-grupo">Layout</h3>
-            <!-- Cartões montados por renderLayoutCards a partir de LAYOUTS (prancha.js). -->
-            <fieldset class="prancha-layouts" data-testid="prancha-layouts">
-              <legend>Layout da prancha</legend>
-            </fieldset>
-            <p class="prancha-message" data-testid="prancha-message" aria-live="polite"></p>
-            <button class="btn btn-secondary" type="button" data-testid="prancha-reset">Restaurar padrão</button>
+            <button class="btn-icone" type="button" data-arquivo-remover data-testid="upload-remove" aria-label="Remover o arquivo escolhido" hidden><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#trash-2"></use></svg></button>
           </div>
-        </details>
+
+          <h3 class="subtitulo">O que vai para o mapa.pdf</h3>
+          <dl class="resumo" data-testid="envio-resumo" aria-label="Resumo do envio"></dl>
+        </div>
       </section>
 
-      <section class="panel etapa etapa-envio" aria-labelledby="envio-titulo">
-        <h2 id="envio-titulo"><span class="etapa-num" aria-hidden="true">4</span>Confira e processe</h2>
-        <dl class="resumo" data-testid="envio-resumo" aria-label="Resumo do envio"></dl>
-        <p class="upload-message" data-testid="upload-message" role="status" aria-live="polite"></p>
-        <button class="btn btn-primary" data-testid="upload-submit" type="button" aria-describedby="envio-motivo" disabled>Processar</button>
-        <p class="envio-motivo" data-testid="envio-motivo" id="envio-motivo">Escolha um arquivo GeoJSON válido para processar.</p>
-      </section>
-    </div>
-
-    <div class="col-trabalho">
-      <section class="panel preview" data-testid="preview" aria-labelledby="preview-title">
-        <div class="preview-head">
-          <h2 id="preview-title">Pré-visualização</h2>
-          <p class="preview-message" data-testid="preview-message" role="status" aria-live="polite">Selecione um GeoJSON para ver o polígono no mapa.</p>
-        </div>
-        <!-- Cabeçalho da prancha como sai no mapa.pdf; tudo por textContent. -->
-        <div class="prancha-head" data-testid="prancha-head" hidden>
-          <div class="prancha-head-text">
-            <p class="prancha-title" data-testid="prancha-title"></p>
-            <p class="prancha-responsavel" data-testid="prancha-responsavel" hidden></p>
-          </div>
-          <img class="prancha-logo" data-testid="prancha-logo" alt="Logo da empresa" hidden>
-          <span class="prancha-mini" data-testid="prancha-miniatura" data-layout="nenhuma" aria-hidden="true">
-            <span class="mini-mapa"></span><span class="mini-coluna"></span><span class="mini-tabela"></span><span class="mini-legenda"></span>
-          </span>
-          <p class="prancha-legenda" data-testid="prancha-legenda" hidden>
-            <span class="prancha-swatch" data-testid="prancha-swatch" aria-hidden="true"></span>Limite do imóvel
-          </p>
-        </div>
-        <div class="map-tools" data-testid="map-tools" hidden>
-          <!-- Grupos montados por renderCamadasPanel a partir de GET /camadas; tudo por textContent.
-               As disponíveis ficam à vista; as que ainda não existem, em "Outras camadas". -->
-          <fieldset class="map-bases" data-testid="camadas-painel">
-            <legend>Camadas do mapa</legend>
-            <p class="camadas-erro" data-testid="camadas-erro" role="status" hidden></p>
-            <div class="camadas-grupos" data-camadas-grupos></div>
-            <details class="camadas-mais" data-testid="camadas-mais" hidden>
-              <summary>Outras camadas (em breve)</summary>
-              <div class="camadas-grupos" data-camadas-mais></div>
-            </details>
+      <section class="painel" data-painel="modelos" aria-labelledby="modelos-title" hidden>
+        <header class="painel-topo"><div><h2 id="modelos-title">Modelos de prancha</h2><p class="dica">Escolha o layout do seu mapa.pdf.</p></div><button class="btn-icone" type="button" data-fechar="esquerda" aria-label="Fechar o painel"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x"></use></svg></button></header>
+        <div class="painel-corpo">
+          <p class="aviso" data-aviso-job hidden>Você está vendo um processamento pronto. O modelo escolhido vale para o próximo envio.</p>
+          <!-- Cartões montados por renderLayoutCards a partir de LAYOUTS (prancha.js). -->
+          <fieldset class="prancha-layouts" data-testid="prancha-layouts">
+            <legend class="visually-hidden">Layout da prancha</legend>
           </fieldset>
-          <div class="map-polygon">
-            <button class="btn btn-secondary" data-testid="polygon-fit" type="button">Enquadrar polígono</button>
-          </div>
-        </div>
-        <div class="map" data-testid="preview-map" role="region" aria-label="Mapa da pré-visualização" hidden></div>
-        <div class="map-vazio" aria-hidden="true">
-          <span class="map-vazio-moldura"></span>
-          <span class="map-vazio-texto">O polígono aparece aqui assim que você escolher o arquivo.</span>
-        </div>
-        <div class="map-info" data-testid="map-info" hidden>
-          <ul class="map-legend" data-testid="map-legend" aria-label="Legenda do mapa"></ul>
-          <p class="map-tiles-status" data-testid="map-tiles-status" role="status" aria-live="polite"></p>
-        </div>
-        <div class="metrics" data-testid="preview-metrics" hidden>
-          <dl>
-            <div class="metric"><dt>Área</dt><dd data-testid="metric-area"></dd></div>
-            <div class="metric"><dt>Perímetro</dt><dd data-testid="metric-perimetro"></dd></div>
-          </dl>
-          <p class="hint">Valores preliminares calculados em SIRGAS 2000 / UTM; conferir antes de uso oficial.</p>
         </div>
       </section>
 
-      <section class="panel etapa detail" data-testid="detail" aria-labelledby="detail-title">
-        <div class="panel-head">
-          <h2 id="detail-title"><span class="etapa-num" aria-hidden="true">5</span>Resultado</h2>
-          <span class="detail-activity" data-activity hidden>Consultando…</span>
+      <section class="painel" data-painel="historico" aria-labelledby="jobs-title" hidden>
+        <header class="painel-topo"><div><h2 id="jobs-title">Histórico</h2><p class="dica">Últimos 20 processamentos.</p></div>
+          <button class="btn-icone" data-testid="jobs-refresh" type="button" aria-label="Atualizar o histórico"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#refresh-cw"></use></svg></button><button class="btn-icone" type="button" data-fechar="esquerda" aria-label="Fechar o painel"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x"></use></svg></button></header>
+        <div class="painel-corpo">
+          <ul class="summary" data-testid="summary" aria-label="Contagem por estado">
+            <li data-status="queued"><span class="count" data-count>0</span> na fila</li>
+            <li data-status="started"><span class="count" data-count>0</span> em execução</li>
+            <li data-status="completed"><span class="count" data-count>0</span> concluídos</li>
+            <li data-status="failed"><span class="count" data-count>0</span> com falha</li>
+          </ul>
+          <div class="jobs-error" data-testid="jobs-error" role="alert" hidden>
+            <span data-jobs-error-text></span>
+            <button class="btn" type="button" data-jobs-retry>Tentar novamente</button>
+          </div>
+          <table class="jobs" data-testid="jobs-table">
+            <caption class="visually-hidden">Processamentos recentes. Selecione uma linha para abrir o processamento.</caption>
+            <thead>
+              <tr><th scope="col">Arquivo</th><th scope="col">Estado</th><th scope="col">Criado em</th><th scope="col">Documentos</th></tr>
+            </thead>
+            <tbody data-jobs-body>
+              <tr class="jobs-placeholder" data-jobs-loading><td colspan="4"><span class="visually-hidden">Carregando…</span><span class="esqueleto"></span><span class="esqueleto"></span><span class="esqueleto"></span></td></tr>
+            </tbody>
+          </table>
+          <p class="vazio" data-testid="jobs-empty" hidden>Nenhum processamento ainda. Abra Projeto e escolha o primeiro GeoJSON.</p>
         </div>
+      </section>
+
+      <section class="painel" data-painel="ajuda" aria-labelledby="ajuda-title" hidden>
+        <header class="painel-topo"><div><h2 id="ajuda-title">Ajuda</h2><p class="dica">Do arquivo aos documentos.</p></div><button class="btn-icone" type="button" data-fechar="esquerda" aria-label="Fechar o painel"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x"></use></svg></button></header>
+        <div class="painel-corpo ajuda">
+          <ol>
+            <li><strong>Escolha o GeoJSON.</strong> Um polígono simples, sem furos, em WGS 84 (EPSG:4326) ou SIRGAS 2000 (EPSG:4674), com até 10 MB e 5.000 vértices.</li>
+            <li><strong>Confira no mapa.</strong> O polígono aparece no centro da tela.</li>
+            <li><strong>Personalize, se quiser.</strong> Modelo, textos, cores e logo mudam só o mapa.pdf.</li>
+            <li><strong>Processe e baixe.</strong> Mapa, memorial preliminar e resultado ficam em Exportar e no Histórico.</li>
+          </ol>
+          <h3 class="subtitulo">Bom saber</h3>
+          <ul>
+            <li>O mapa de ruas aparece só na pré-visualização e não entra no PDF.</li>
+            <li>O memorial é preliminar e precisa de conferência técnica.</li>
+            <li>Para criar usuários ou trocar senhas, fale com o administrador.</li>
+          </ul>
+        </div>
+      </section>
+    </aside>
+
+    <div class="centro" data-centro>
+      <section class="preview" data-testid="preview" aria-labelledby="preview-title">
+        <h2 class="visually-hidden" id="preview-title">Pré-visualização</h2>
+        <div class="ferramentas">
+          <div class="grupo" role="group" aria-label="Ferramentas do mapa">
+            <button class="btn-icone" data-testid="polygon-fit" data-mapa type="button" aria-label="Enquadrar polígono" data-dica="Enquadrar polígono" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#scan"></use></svg></button>
+            <button class="btn-icone" data-testid="map-center" data-mapa type="button" aria-label="Centralizar sem mudar o zoom" data-dica="Centralizar" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#crosshair"></use></svg></button>
+            <button class="btn-icone" data-testid="polygon-button" data-mapa type="button" aria-pressed="true" aria-label="Mostrar o polígono" data-dica="Mostrar ou ocultar o polígono" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#hexagon"></use></svg></button>
+            <button class="btn-icone" data-mapa data-nav-atalho="camadas" type="button" aria-label="Abrir as camadas" data-dica="Camadas" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layers"></use></svg></button>
+          </div>
+          <p class="preview-message" data-testid="preview-message" role="status" aria-live="polite">Selecione um GeoJSON para ver o polígono no mapa.</p>
+          <p class="formato" title="O formato da folha vem do modelo escolhido"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#ruler"></use></svg><span data-formato data-testid="formato">A4 paisagem</span><span class="formato-mm" data-formato-mm>297 × 210 mm</span></p>
+        </div>
+
+        <div class="folha" data-folha>
+          <!-- Cabeçalho da prancha como sai no mapa.pdf; tudo por textContent. -->
+          <div class="prancha-head" data-testid="prancha-head" hidden>
+            <div class="prancha-head-text">
+              <p class="prancha-title" data-testid="prancha-title"></p>
+              <p class="prancha-responsavel" data-testid="prancha-responsavel" hidden></p>
+            </div>
+            <p class="prancha-legenda" data-testid="prancha-legenda" hidden>
+              <span class="prancha-swatch" data-testid="prancha-swatch" aria-hidden="true"></span>Limite do imóvel
+            </p>
+            <img class="prancha-logo" data-testid="prancha-logo" alt="Logo da empresa" hidden>
+            <span class="prancha-mini" data-testid="prancha-miniatura" aria-hidden="true"></span>
+          </div>
+          <div class="map" data-testid="preview-map" role="region" aria-label="Mapa da pré-visualização" hidden></div>
+          <div class="map-vazio">
+            <span class="folha-vazia" data-folha-vazia></span>
+            <p>O polígono aparece aqui assim que você escolher o arquivo.</p>
+            <label class="btn btn-contorno" for="upload-input"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#upload"></use></svg>Escolher GeoJSON</label>
+          </div>
+        </div>
+
+        <div class="rodape-mapa">
+          <div class="map-info" data-testid="map-info" hidden>
+            <ul class="map-legend" data-testid="map-legend" aria-label="Legenda do mapa"></ul>
+            <p class="map-tiles-status" data-testid="map-tiles-status" role="status" aria-live="polite"></p>
+          </div>
+          <div class="grupo grupo-zoom" role="group" aria-label="Zoom">
+            <button class="btn-icone" type="button" data-mapa data-zoom="-1" aria-label="Diminuir o zoom" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#minus"></use></svg></button>
+            <output data-zoom-valor data-testid="zoom-valor" aria-label="Nível de zoom">—</output>
+            <button class="btn-icone" type="button" data-mapa data-zoom="1" aria-label="Aumentar o zoom" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#plus"></use></svg></button>
+          </div>
+          <button class="btn-icone btn-moldura" type="button" data-tela-cheia aria-pressed="false" aria-label="Tela cheia"><svg class="ico ico-entrar" aria-hidden="true"><use href="/vendor/lucide/icons.svg#maximize"></use></svg><svg class="ico ico-sair" aria-hidden="true"><use href="/vendor/lucide/icons.svg#minimize"></use></svg></button>
+        </div>
+      </section>
+
+      <section class="detail" data-testid="detail" aria-labelledby="detail-title">
         <p class="visually-hidden" role="status" data-status-announcer></p>
-
-        <p class="empty" data-detail-empty>Depois de processar, acompanhe aqui o andamento e baixe os documentos. Você também pode abrir um processamento do histórico.</p>
-
+        <p class="visually-hidden" data-detail-empty>Depois de processar, acompanhe aqui o andamento e baixe os documentos.</p>
         <div data-detail-body hidden>
           <div class="detail-topo">
+            <h2 id="detail-title">Resultado</h2>
             <p class="detail-file" data-detail-file></p>
-            <p class="detail-state">Estado: <strong class="status" data-testid="detail-status"></strong></p>
+            <strong class="status" data-testid="detail-status"></strong>
+            <span class="detail-activity" data-activity hidden>Consultando…</span>
+            <details class="detalhes-tecnicos">
+              <summary>Detalhes técnicos</summary>
+              <dl class="ids">
+                <div class="id-row">
+                  <dt>job_id</dt>
+                  <dd><code data-testid="detail-job-id"></code></dd>
+                  <button class="btn" type="button" data-copy="detail-job-id">Copiar</button>
+                </div>
+                <div class="id-row">
+                  <dt>task_id</dt>
+                  <dd><code data-testid="detail-task-id"></code></dd>
+                  <button class="btn" type="button" data-copy="detail-task-id">Copiar</button>
+                </div>
+              </dl>
+            </details>
           </div>
-          <ol class="scalebar" data-scalebar aria-hidden="true">
-            <li data-step="queued"><span>Na fila</span></li>
-            <li data-step="started"><span>Em execução</span></li>
-            <li data-step="end"><span>Concluído</span></li>
-          </ol>
-
-          <p class="notice" data-poll-warning hidden></p>
-          <p class="error-box" data-testid="detail-error" hidden></p>
-
-          <h3 class="docs-title">Documentos</h3>
-          <div class="docs" data-testid="detail-links"></div>
-          <p class="hint" data-docs-hint></p>
-
-          <details class="detalhes-tecnicos">
-            <summary>Detalhes técnicos</summary>
-            <dl class="ids">
-              <div class="id-row">
-                <dt>job_id</dt>
-                <dd><code data-testid="detail-job-id"></code></dd>
-                <button class="btn btn-quiet" type="button" data-copy="detail-job-id">Copiar</button>
-              </div>
-              <div class="id-row">
-                <dt>task_id</dt>
-                <dd><code data-testid="detail-task-id"></code></dd>
-                <button class="btn btn-quiet" type="button" data-copy="detail-task-id">Copiar</button>
-              </div>
-            </dl>
-          </details>
+          <p class="aviso" data-poll-warning hidden></p>
+          <div class="detail-corpo">
+            <ol class="passos" data-scalebar aria-hidden="true">
+              <li data-step="queued"><span>Na fila</span></li>
+              <li data-step="started"><span>Em execução</span></li>
+              <li data-step="end"><span>Concluído</span></li>
+            </ol>
+            <p class="error-box" data-testid="detail-error" hidden></p>
+            <div class="metrics" data-testid="preview-metrics" hidden>
+              <dl>
+                <div class="metric"><dt>Área</dt><dd data-testid="metric-area"></dd></div>
+                <div class="metric"><dt>Perímetro</dt><dd data-testid="metric-perimetro"></dd></div>
+              </dl>
+              <p class="metric-nota">Valores preliminares em SIRGAS 2000 / UTM; confira antes de uso oficial.</p>
+            </div>
+            <div class="docs" data-testid="detail-links"></div>
+            <p class="dica" data-docs-hint></p>
+          </div>
         </div>
       </section>
     </div>
 
-    <section class="panel historico col-monitor" aria-labelledby="jobs-title">
-      <div class="panel-head">
-        <h2 id="jobs-title">Histórico <span class="hint">últimos 20</span></h2>
-        <button class="btn btn-secondary" data-testid="jobs-refresh" type="button">Atualizar</button>
+    <aside class="lado lado-direito" data-lado="direita" data-testid="prancha-form" aria-label="Propriedades da prancha">
+      <div class="abas-linha">
+        <div class="abas" role="tablist" aria-label="Propriedades da prancha">
+          <button class="aba" type="button" role="tab" id="aba-propriedades" data-aba="propriedades" aria-controls="conteudo-propriedades" aria-selected="true"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#sliders-horizontal"></use></svg>Propriedades</button>
+          <button class="aba" type="button" role="tab" id="aba-camadas" data-aba="camadas" aria-controls="conteudo-camadas" aria-selected="false" tabindex="-1"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layers"></use></svg>Camadas</button>
+          <button class="aba" type="button" role="tab" id="aba-estilo" data-aba="estilo" aria-controls="conteudo-estilo" aria-selected="false" tabindex="-1"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#palette"></use></svg>Estilo</button>
+        </div>
+        <button class="btn-icone" type="button" data-fechar="direita" aria-label="Fechar as propriedades"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x"></use></svg></button>
       </div>
 
-      <ul class="summary" data-testid="summary" aria-label="Contagem por estado">
-        <li data-status="queued"><span class="count" data-count>0</span> na fila</li>
-        <li data-status="started"><span class="count" data-count>0</span> em execução</li>
-        <li data-status="completed"><span class="count" data-count>0</span> concluídos</li>
-        <li data-status="failed"><span class="count" data-count>0</span> com falha</li>
-      </ul>
+      <div class="lado-corpo">
+        <p class="aviso" data-aviso-job hidden>Você está vendo um processamento pronto. Estas opções valem para o próximo envio.</p>
+        <div role="tabpanel" id="conteudo-propriedades" data-conteudo="propriedades" aria-labelledby="aba-propriedades">
+          <details class="secao" data-secao="textos" open>
+            <summary><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#type"></use></svg><span>Informações da prancha</span><svg class="ico secao-seta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></summary>
+            <div class="secao-corpo">
+              <label class="rotulo" for="prancha-projeto">Nome do projeto</label>
+              <input class="campo" id="prancha-projeto" data-testid="prancha-input-projeto" type="text" maxlength="100" autocomplete="off" placeholder="Opcional">
+              <p class="dica">Sai no título: “Nome — Mapa de Localização”.</p>
+              <label class="rotulo" for="prancha-responsavel">Responsável técnico</label>
+              <input class="campo" id="prancha-responsavel" data-testid="prancha-input-responsavel" type="text" maxlength="100" autocomplete="off" placeholder="Opcional">
+            </div>
+          </details>
+          <details class="secao" data-secao="aparencia" open>
+            <summary><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#hexagon"></use></svg><span>Aparência do polígono</span><svg class="ico secao-seta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></summary>
+            <div class="secao-corpo">
+              <div class="cores">
+                <label class="cor"><span class="rotulo">Preenchimento</span>
+                  <span class="cor-campo"><input data-testid="prancha-input-preenchimento" type="color" value="#ffc800"><span data-hex="cor_preenchimento" aria-hidden="true"></span></span></label>
+                <label class="cor"><span class="rotulo">Contorno</span>
+                  <span class="cor-campo"><input data-testid="prancha-input-contorno" type="color" value="#c80000"><span data-hex="cor_contorno" aria-hidden="true"></span></span></label>
+              </div>
+              <div class="alfa">
+                <label class="rotulo" for="prancha-alfa">Opacidade do preenchimento (entra no PDF)</label>
+                <input id="prancha-alfa" data-testid="prancha-input-alfa" type="range" min="0" max="100" step="1" value="35">
+                <output for="prancha-alfa" data-testid="prancha-alfa-valor">35%</output>
+              </div>
+              <p class="linha-info"><span>Espessura do contorno</span><strong data-espessura></strong></p>
+              <p class="dica">A espessura vem do estilo. <button class="link" type="button" data-nav-atalho="estilo">Trocar estilo</button></p>
+            </div>
+          </details>
+          <details class="secao" data-secao="identidade" open>
+            <summary><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#image"></use></svg><span>Identidade visual</span><svg class="ico secao-seta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></summary>
+            <div class="secao-corpo">
+              <label class="rotulo" for="prancha-logo">Logo da empresa <span class="dica">(PNG ou JPEG, até 2 MB)</span></label>
+              <input class="campo-arquivo" id="prancha-logo" data-testid="prancha-input-logo" type="file" accept="image/png,image/jpeg">
+              <button class="btn" type="button" data-testid="prancha-logo-remove" hidden><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#trash-2"></use></svg>Remover logo</button>
+            </div>
+          </details>
+          <details class="secao" data-secao="formato">
+            <summary><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#shapes"></use></svg><span>Formato e elementos</span><svg class="ico secao-seta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></summary>
+            <div class="secao-corpo">
+              <dl class="resumo">
+                <div class="resumo-item"><dt>Página</dt><dd data-pagina-texto></dd></div>
+                <div class="resumo-item"><dt>Margem mínima</dt><dd>5 mm</dd></div>
+                <div class="resumo-item"><dt>Sempre no PDF</dt><dd data-elementos-texto></dd></div>
+                <div class="resumo-item"><dt>Legenda</dt><dd data-legenda-texto></dd></div>
+              </dl>
+              <p class="dica">Folha e legenda dependem do modelo. <button class="link" type="button" data-nav-atalho="modelos">Trocar modelo</button></p>
+            </div>
+          </details>
+        </div>
 
-      <div class="jobs-error" data-testid="jobs-error" role="alert" hidden>
-        <span data-jobs-error-text></span>
-        <button class="btn btn-secondary" type="button" data-jobs-retry>Tentar novamente</button>
+        <div role="tabpanel" id="conteudo-camadas" data-conteudo="camadas" aria-labelledby="aba-camadas" hidden>
+          <div class="map-tools" data-testid="map-tools" hidden>
+            <!-- Grupos montados por renderCamadasPanel a partir de GET /camadas; tudo por textContent.
+                 As disponíveis ficam à vista; as que ainda não existem, em "Outras camadas". -->
+            <fieldset class="map-bases" data-testid="camadas-painel">
+              <legend>Camadas do mapa</legend>
+              <p class="camadas-erro" data-testid="camadas-erro" role="status" hidden></p>
+              <div class="camadas-grupos" data-camadas-grupos></div>
+              <details class="camadas-mais" data-testid="camadas-mais" hidden>
+                <summary><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#lock"></use></svg><span>Outras camadas (em breve)</span><svg class="ico secao-seta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></summary>
+                <div class="camadas-grupos" data-camadas-mais></div>
+              </details>
+            </fieldset>
+          </div>
+          <p class="vazio camadas-vazio">As camadas aparecem quando houver um polígono no mapa.</p>
+        </div>
+
+        <div role="tabpanel" id="conteudo-estilo" data-conteudo="estilo" aria-labelledby="aba-estilo" hidden>
+          <!-- Cartões montados por renderEstiloCards a partir dos estilos de GET /camadas. -->
+          <fieldset class="prancha-estilos" data-testid="prancha-estilos">
+            <legend>Estilo do polígono</legend>
+            <p class="dica">Cada estilo define cores e espessura. As cores podem ser mudadas depois.</p>
+            <div class="prancha-estilos-cards" data-estilos-cards></div>
+          </fieldset>
+        </div>
       </div>
 
-      <table class="jobs" data-testid="jobs-table">
-        <caption class="visually-hidden">Processamentos recentes. Selecione uma linha para abrir o processamento.</caption>
-        <thead>
-          <tr><th scope="col">Arquivo</th><th scope="col">Estado</th><th scope="col">Criado em</th><th scope="col">Documentos</th></tr>
-        </thead>
-        <tbody data-jobs-body>
-          <tr class="jobs-placeholder" data-jobs-loading><td colspan="4">Carregando…</td></tr>
-        </tbody>
-      </table>
-      <p class="empty" data-testid="jobs-empty" hidden>Nenhum processamento ainda. Escolha o primeiro GeoJSON acima.</p>
-    </section>
+      <footer class="lado-rodape">
+        <p class="prancha-message" data-testid="prancha-message" aria-live="polite"></p>
+        <button class="btn btn-largo" type="button" data-testid="prancha-reset"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#rotate-ccw"></use></svg>Restaurar padrão</button>
+      </footer>
+    </aside>
   </main>
+
+  <footer class="barra">
+    <div class="barra-app" data-so-app hidden>
+      <span class="barra-item barra-arquivo" data-barra="arquivo"></span>
+      <span class="barra-item" data-barra="tamanho"></span>
+      <span class="barra-item" data-barra="validacao"></span>
+      <span class="barra-item" data-barra="processamento"></span>
+      <span class="barra-item barra-motivo" data-testid="envio-motivo" id="envio-motivo">Escolha um arquivo GeoJSON válido para processar.</span>
+      <span class="barra-item barra-zoom" data-barra="zoom"></span>
+    </div>
+    <p class="health" data-testid="health" data-state="checking" role="status" aria-live="polite">
+      <span class="health-dot" aria-hidden="true"></span><span class="health-text">Verificando API…</span>
+    </p>
+  </footer>
+
+  <div class="notificacao" data-notificacao>
+    <p class="upload-message" data-testid="upload-message" role="status" aria-live="polite"></p>
+    <button class="btn-icone" type="button" data-notificacao-fechar aria-label="Fechar o aviso"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#x"></use></svg></button>
+  </div>
+
 </body>
 </html>

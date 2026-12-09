@@ -1,0 +1,2 @@
+Inter Variable (SIL OFL 1.1; ver LICENSE)
+Origem: npm @fontsource-variable/inter@5.3.1, arquivos latin e latin-ext (eixo wght), sem alteracao.

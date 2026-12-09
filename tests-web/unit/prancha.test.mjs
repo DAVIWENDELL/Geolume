@@ -17,6 +17,10 @@ import {
   validateLogo,
   validatePrancha,
   resumoEnvio,
+  espessuraTexto,
+  formatoTexto,
+  layoutDe,
+  legendaTexto,
 } from "../../worker/web/js/prancha.js";
 
 const campos = (extra = {}) => ({ ...PRANCHA_PADRAO, ...extra });
@@ -81,9 +85,10 @@ for (const cor of ["#12345", "red", "#GGGGGG", "#1234567", "12345F"]) {
   });
 }
 
-test("LAYOUTS: os três layouts, na ordem e com os valores de prancha.py", () => {
-  assert.deepEqual(LAYOUTS.map((l) => l.valor), ["nenhuma", "lateral", "inferior"]);
-  assert.deepEqual(LAYOUTS.map((l) => l.nome), ["Padrão", "Legenda lateral", "Legenda inferior"]);
+test("LAYOUTS: os três originais e as molduras, na ordem e com os valores de prancha.py", () => {
+  assert.deepEqual(LAYOUTS.map((l) => l.valor), ["nenhuma", "lateral", "inferior", "quadros", "largo", "aberto", "retrato", "moderno"]);
+  assert.deepEqual(LAYOUTS.map((l) => l.nome), [
+    "Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Mapa aberto", "Mapa alto", "Moderno"]);
   assert.equal(LAYOUTS[0].descricao, "Mapa, dados do imóvel, norte, escala e tabela de vértices.");
   assert.equal(LAYOUTS[1].descricao, "Legenda na coluna direita, abaixo da escala.");
   assert.equal(LAYOUTS[2].descricao, "Legenda abaixo do mapa, ao lado da tabela.");
@@ -91,7 +96,7 @@ test("LAYOUTS: os três layouts, na ordem e com os valores de prancha.py", () =>
 });
 
 test("validatePrancha aceita os três layouts; vazio vira o padrão", () => {
-  for (const legenda of ["nenhuma", "lateral", "inferior"]) {
+  for (const legenda of ["nenhuma", "lateral", "inferior", "quadros", "largo", "aberto", "retrato", "moderno"]) {
     assert.equal(validatePrancha(campos({ legenda })).values.legenda, legenda);
   }
   assert.equal(validatePrancha(campos({ legenda: "" })).values.legenda, "nenhuma");
@@ -337,4 +342,28 @@ test("resumoEnvio sem catálogo: estilo Padrão; valor fora da regra não vira n
   const resumo = mapaResumo(resumoEnvio({ ...PRANCHA_PADRAO, estilo: "tecnico", alfa_preenchimento: "abc" }, {}));
   assert.equal(resumo.Estilo, "Padrão");
   assert.equal(resumo.Opacidade, "Inválida");
+});
+
+test("espessuraTexto usa o milímetro do catálogo e, sem catálogo, só o pixel da tela", () => {
+  const { estilos } = JSON.parse(readFileSync(new URL("../../worker/tests/fixtures/catalogo_publico.json", import.meta.url), "utf-8"));
+  assert.equal(espessuraTexto("padrao", estilos), "0,6 mm no PDF");
+  assert.equal(espessuraTexto("tecnico", estilos), "0,35 mm no PDF");
+  assert.equal(espessuraTexto("inexistente", estilos), "0,6 mm no PDF");
+  assert.equal(espessuraTexto("padrao", []), "3 px na tela");
+});
+
+test("miniaturas das molduras usam as medidas do PDF (molduras.py)", () => {
+  const pdf = JSON.parse(readFileSync(new URL("../../worker/tests/fixtures/molduras.json", import.meta.url), "utf-8"));
+  const novas = Object.fromEntries(LAYOUTS.slice(3).map(({ valor, pagina, mapa, moderna, quadros }) => [valor, { pagina, mapa, moderna, ...quadros }]));
+  assert.deepEqual(novas, pdf);
+});
+
+test("layoutDe, formatoTexto e legendaTexto", () => {
+  assert.equal(layoutDe("retrato").nome, "Mapa alto");
+  assert.equal(layoutDe(undefined).valor, "nenhuma");
+  assert.equal(layoutDe("x").valor, "nenhuma");
+  assert.deepEqual(formatoTexto(layoutDe("retrato")), { nome: "A4 retrato", medida: "210 × 297 mm" });
+  assert.deepEqual(formatoTexto(layoutDe("largo")), { nome: "A4 paisagem", medida: "297 × 210 mm" });
+  assert.deepEqual(["nenhuma", "lateral", "inferior", "moderno"].map((v) => legendaTexto(layoutDe(v))),
+    ["Sem legenda", "Na coluna direita", "Abaixo do mapa", "Em quadro próprio"]);
 });

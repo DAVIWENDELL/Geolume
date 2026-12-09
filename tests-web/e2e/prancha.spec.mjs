@@ -2,6 +2,7 @@ import { test, expect, request as playwrightRequest } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { abrirJob, abrirPainel, alvoMinimo, escolherEstilo, escolherLayout, sair } from "./helpers.mjs";
 
 // Personalização da prancha: formulário, cabeçalho, cores do polígono, envio, histórico e mapa.pdf.
 test.describe.configure({ mode: "serial" });
@@ -20,7 +21,6 @@ const TITULO_PADRAO = "GeoLume — Mapa de Localização";
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 const polygon = (page) => page.getByTestId("preview-map").locator("path.geolume-poligono");
-const row = (page, taskId) => page.locator(`[data-testid="jobs-row"][data-task-id="${taskId}"]`);
 const campo = (page, nome) => page.getByTestId(`prancha-input-${nome}`);
 const layout = (page, valor) => page.getByTestId(`prancha-layout-${valor}`);
 const miniatura = (page) => page.getByTestId("prancha-miniatura");
@@ -37,8 +37,7 @@ async function abrir(page) {
 }
 
 async function personalizar(page) {
-  const form = page.getByTestId("prancha-form");
-  if (!(await form.evaluate((el) => el.open))) await form.locator("summary").click();
+  await abrirPainel(page, "textos");
   await expect(campo(page, "projeto")).toBeVisible();
 }
 
@@ -87,9 +86,8 @@ test.beforeAll(async ({ baseURL }) => {
 
 test.afterAll(async () => a?.dispose());
 
-test("sem personalização: formulário fechado, prancha padrão e envio só com o GeoJSON", async ({ page }) => {
+test("sem personalização: prancha padrão e envio só com o GeoJSON", async ({ page }) => {
   await abrir(page);
-  await expect(page.getByTestId("prancha-form")).not.toHaveAttribute("open", "");
   await expect(page.getByTestId("prancha-head")).toBeHidden();
 
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
@@ -120,7 +118,7 @@ test("personalizada: cabeçalho e polígono seguem o formulário; PDF sai com as
   await campo(page, "responsavel").fill("Eng. Ana env('PATH')");
   await campo(page, "contorno").fill("#123456");
   await campo(page, "preenchimento").fill("#2e8b57");
-  await layout(page, "lateral").check();
+  await escolherLayout(page, "lateral");
   await campo(page, "logo").setInputFiles({ name: "marca.png", mimeType: "image/png", buffer: PNG });
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
   await expect(polygon(page)).toHaveCount(1);
@@ -180,14 +178,14 @@ test("histórico: job sem prancha usa o padrão; job personalizado usa a prancha
   await concluido(a, taskId);
 
   await abrir(page);
-  await row(page, taskId).click();
+  await abrirJob(page, taskId);
   await expect(polygon(page)).toHaveCount(1);
   await expect(page.getByTestId("prancha-title")).toHaveText("Condomínio Norte — Mapa de Localização");
   await expect(polygon(page)).toHaveAttribute("stroke", "#0000FF");
   await expect(polygon(page)).toHaveAttribute("fill", "#00FF00");
   await expect(page.getByTestId("prancha-logo")).toBeHidden();
 
-  await row(page, antigo).click();
+  await abrirJob(page, antigo);
   await expect(page.getByTestId("prancha-title")).toHaveText(TITULO_PADRAO);
   await expect(polygon(page)).toHaveAttribute("stroke", "#C80000");
   await expect(polygon(page)).toHaveAttribute("fill", "#FFC800");
@@ -296,8 +294,9 @@ test("restaurar padrão e sair limpam a personalização", async ({ browser, bas
   await campo(page, "projeto").fill("Projeto X");
   await campo(page, "contorno").fill("#123456");
   await campo(page, "logo").setInputFiles({ name: "marca.png", mimeType: "image/png", buffer: PNG });
-  await layout(page, "inferior").check();
-  await estilo(page, "pb").check();
+  await escolherLayout(page, "inferior");
+  await escolherEstilo(page, "pb");
+  await personalizar(page);
   await campo(page, "alfa").fill("80");
   await page.getByTestId("prancha-reset").click();
   await expect(layout(page, "nenhuma")).toBeChecked();
@@ -309,10 +308,9 @@ test("restaurar padrão e sair limpam a personalização", async ({ browser, bas
   await expect(page.getByTestId("prancha-logo-remove")).toBeHidden();
 
   await campo(page, "responsavel").fill("Fulano");
-  await page.getByTestId("logout").click();
+  await sair(page);
   await expect(page.getByTestId("login")).toBeVisible();
   await expect(campo(page, "responsavel")).toHaveValue("");
-  await expect(page.getByTestId("prancha-form")).not.toHaveAttribute("open", "");
   await context.close();
 });
 
@@ -335,25 +333,31 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
       const el = page.getByTestId(id);
       expect(await el.evaluate((n) => n.scrollWidth - n.clientWidth), id).toBeLessThanOrEqual(0);
     }
-    const alvos = page.getByTestId("prancha-form").locator("summary, button:visible, input:visible:not([type=radio]), .prancha-layout-card");
+    const alvos = page.getByTestId("prancha-form").locator(`summary:visible, button:visible${width < 1024 ? "" : ":not(.link)"}, input:visible`); // .link no desktop: texto corrido
     for (let i = 0; i < (await alvos.count()); i += 1) {
       const box = await alvos.nth(i).boundingBox();
       expect(box.x, `alvo ${i}`).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width, `alvo ${i}`).toBeLessThanOrEqual(width);
-      expect(box.height, `alvo ${i}`).toBeGreaterThanOrEqual(44);
+      expect(box.height, `alvo ${i}`).toBeGreaterThanOrEqual(alvoMinimo(width));
+    }
+    await abrirPainel(page, "modelos");
+    for (const cartao of await page.locator(".prancha-layout-card").all()) {
+      const box = await cartao.boundingBox();
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(box.height).toBeGreaterThanOrEqual(44);
     }
     expect(errors).toEqual([]);
   });
 }
 
-test("cartões de layout: três rádios nomeados no grupo Layout da prancha, navegáveis por seta", async ({ page }) => {
+test("cartões de layout: oito rádios nomeados no grupo Layout da prancha, navegáveis por seta", async ({ page }) => {
   await abrir(page);
-  await personalizar(page);
+  await abrirPainel(page, "modelos");
   const grupo = page.getByRole("group", { name: "Layout da prancha" });
-  for (const nome of ["Padrão", "Legenda lateral", "Legenda inferior"]) {
+  for (const nome of ["Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Mapa aberto", "Mapa alto", "Moderno"]) {
     await expect(grupo.getByRole("radio", { name: nome, exact: true })).toHaveCount(1);
   }
-  await expect(grupo.getByRole("radio")).toHaveCount(3);
+  await expect(grupo.getByRole("radio")).toHaveCount(8);
   await expect(layout(page, "nenhuma")).toBeChecked();
   await expect(layout(page, "inferior")).toHaveAccessibleDescription("Legenda abaixo do mapa, ao lado da tabela.");
   await layout(page, "nenhuma").focus();
@@ -371,18 +375,18 @@ test("miniatura acompanha o layout; legenda só em lateral e inferior", async ({
   await expect(page.getByTestId("prancha-legenda")).toBeHidden();
   // Bloco de legenda da miniatura: só aparece onde o layout tem legenda.
   await expect(miniatura(page).locator(".mini-legenda")).toBeHidden();
-  const cartao = (valor) => page.locator(`.prancha-layout-card:has([data-testid="prancha-layout-${valor}"]) .mini-legenda`);
-  await expect(cartao("nenhuma")).toBeHidden();
-  await expect(cartao("lateral")).toBeVisible();
-  await expect(cartao("inferior")).toBeVisible();
+  // Cartões: só o esquema da folha, sem imagem de mapa nenhum.
+  await abrirPainel(page, "modelos");
+  await expect(page.getByTestId("prancha-layouts").locator("svg.mini")).toHaveCount(8);
+  await expect(page.getByTestId("prancha-layouts").locator("img")).toHaveCount(0);
   for (const valor of ["lateral", "inferior"]) {
-    await layout(page, valor).check();
+    await escolherLayout(page, valor);
     await expect(miniatura(page)).toHaveAttribute("data-layout", valor);
     await expect(miniatura(page).locator(".mini-legenda")).toBeVisible();
     await expect(page.getByTestId("prancha-legenda")).toBeVisible();
     await expect(page.getByTestId("prancha-legenda")).toHaveAttribute("data-posicao", valor);
   }
-  await layout(page, "nenhuma").check();
+  await escolherLayout(page, "nenhuma");
   await expect(miniatura(page)).toHaveAttribute("data-layout", "nenhuma");
   await expect(page.getByTestId("prancha-legenda")).toBeHidden();
 });
@@ -390,7 +394,7 @@ test("miniatura acompanha o layout; legenda só em lateral e inferior", async ({
 test("envio leva a legenda escolhida e o job guarda o layout", async ({ page }) => {
   await abrir(page);
   await personalizar(page);
-  await layout(page, "inferior").check();
+  await escolherLayout(page, "inferior");
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
   await expect(polygon(page)).toHaveCount(1);
   const envio = page.waitForRequest((req) => req.url().endsWith("/jobs/async") && req.method() === "POST");
@@ -415,13 +419,40 @@ test("histórico mostra o layout do job; job antigo fica no Padrão", async ({ p
   await concluido(a, taskId);
 
   await abrir(page);
-  await row(page, taskId).click();
+  await abrirJob(page, taskId);
   await expect(polygon(page)).toHaveCount(1);
   await expect(miniatura(page)).toHaveAttribute("data-layout", "inferior");
   await expect(page.getByTestId("prancha-legenda")).toHaveAttribute("data-posicao", "inferior");
-  await row(page, antigo).click();
+  await abrirJob(page, antigo);
   await expect(miniatura(page)).toHaveAttribute("data-layout", "nenhuma");
   await expect(page.getByTestId("prancha-legenda")).toBeHidden();
+});
+
+test("moldura escolhida na tela sai no mapa.pdf, com a folha na orientação certa", async ({ page }) => {
+  test.slow();
+  await abrir(page);
+  await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
+  await expect(polygon(page)).toHaveCount(1);
+  for (const [valor, formato, tamanho] of [["retrato", "A4 retrato", [595, 842]], ["moderno", "A4 paisagem", [842, 595]]]) {
+    await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
+    await escolherLayout(page, valor);
+    await expect(page.getByTestId("formato")).toHaveText(formato);
+    await expect(polygon(page)).toBeVisible();
+    // O id vem do próprio envio: até a resposta chegar, a tela ainda mostra o job anterior, já concluído.
+    const resposta = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/jobs");
+    await page.getByTestId("upload-submit").click();
+    const taskId = (await (await resposta).json()).task_id;
+    await expect(page.getByTestId("detail-task-id")).toHaveText(taskId);
+    await expect(page.getByTestId("detail-status")).toHaveText("Concluído", { timeout: 90_000 });
+    expect((await concluido(a, taskId)).prancha.legenda).toBe(valor);
+    const pdf = await (await a.get(`/jobs/${taskId}/files/mapa`)).body();
+    const [, largura, altura] = poppler(["pdfinfo", "-"], pdf).toString("utf-8").match(/Page size: +([0-9.]+) x ([0-9.]+)/);
+    expect([largura, altura].map((v) => Math.round(Number(v)))).toEqual(tamanho);
+    expect(poppler(["pdftotext", "-layout", "-", "-"], pdf).toString("utf-8")).toContain("Norte e escala");
+    // O job aberto mantém a folha dele, mesmo que outro modelo seja escolhido para o próximo envio.
+    await escolherLayout(page, "nenhuma");
+    await expect(page.getByTestId("formato")).toHaveText(formato);
+  }
 });
 
 test("rádio adulterado bloqueia o envio com mensagem fixa e nenhum POST sai", async ({ page }) => {
@@ -490,7 +521,7 @@ const ALFA_INVALIDO = "Opacidade do preenchimento deve estar entre 0 e 1.";
 
 test("estilos Padrão, Técnico e Preto e branco; escolher um estilo preenche as cores dele", async ({ page }) => {
   await abrir(page);
-  await personalizar(page);
+  await abrirPainel(page, "estilo");
   const grupo = page.getByRole("group", { name: "Estilo do polígono" });
   await expect(grupo.getByTestId("estilo-card")).toHaveCount(3);
   for (const nome of ["Padrão", "Técnico", "Preto e branco"]) {
@@ -500,18 +531,18 @@ test("estilos Padrão, Técnico e Preto e branco; escolher um estilo preenche as
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
   await expect(polygon(page)).toHaveCount(1);
 
-  await estilo(page, "tecnico").check();
+  await escolherEstilo(page, "tecnico");
   await expect(campo(page, "contorno")).toHaveValue("#1f2937");
   await expect(campo(page, "preenchimento")).toHaveValue("#9ca3af");
   await expect(polygon(page)).toHaveAttribute("stroke", "#1F2937");
   await expect(polygon(page)).toHaveAttribute("stroke-width", "2");
 
-  await estilo(page, "pb").check();
+  await escolherEstilo(page, "pb");
   await expect(campo(page, "contorno")).toHaveValue("#000000");
   await expect(campo(page, "preenchimento")).toHaveValue("#ffffff");
   await expect(polygon(page)).toHaveAttribute("stroke-width", "2");
 
-  await estilo(page, "padrao").check();
+  await escolherEstilo(page, "padrao");
   await expect(campo(page, "contorno")).toHaveValue("#c80000");
   await expect(polygon(page)).toHaveAttribute("stroke-width", "3");
 
@@ -537,7 +568,7 @@ test("opacidade do preenchimento (entra no PDF): 0%, 35%, 60% e 100% na tela com
     await expect(polygon(page)).toHaveAttribute("stroke-opacity", "1"); // contorno sempre visível, inclusive com 0%
   }
   // Amostra da legenda da prancha segue o mesmo alfa.
-  await layout(page, "lateral").check();
+  await escolherLayout(page, "lateral");
   await alfa.fill("0");
   await expect(page.getByTestId("prancha-swatch")).toHaveCSS("background-color", "rgba(255, 200, 0, 0)");
 });
@@ -545,10 +576,11 @@ test("opacidade do preenchimento (entra no PDF): 0%, 35%, 60% e 100% na tela com
 test("estilo Técnico + cor alterada + alfa 60% ⇒ tela, envio, job e PDF coerentes", async ({ page }) => {
   await abrir(page);
   await personalizar(page);
-  await estilo(page, "tecnico").check();
+  await escolherEstilo(page, "tecnico");
+  await personalizar(page);
   await campo(page, "contorno").fill("#ff00ff");
   await campo(page, "alfa").fill("60");
-  await layout(page, "lateral").check();
+  await escolherLayout(page, "lateral");
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
   await expect(polygon(page)).toHaveCount(1);
   await expect(polygon(page)).toHaveAttribute("stroke", "#FF00FF");
@@ -610,12 +642,12 @@ test("job antigo sem prancha abre com estilo padrão e fill-opacity 89/255; job 
   await concluido(a, comEstilo);
 
   await abrir(page);
-  await row(page, antigo).click();
+  await abrirJob(page, antigo);
   await expect(polygon(page)).toHaveCount(1);
   await expect(polygon(page)).toHaveAttribute("stroke-width", "3");
   await expect(polygon(page)).toHaveAttribute("fill-opacity", String(89 / 255));
 
-  await row(page, comEstilo).click();
+  await abrirJob(page, comEstilo);
   await expect(page.getByTestId("detail-task-id")).toHaveText(comEstilo);
   await expect(polygon(page)).toHaveAttribute("stroke-width", "2");
   await expect(polygon(page)).toHaveAttribute("fill-opacity", "0");
@@ -625,7 +657,7 @@ test("job antigo sem prancha abre com estilo padrão e fill-opacity 89/255; job 
 test("sem catálogo os cartões de estilo não aparecem e o envio segue com o padrão", async ({ page }) => {
   await page.route(/\/camadas$/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
   await abrir(page);
-  await personalizar(page);
+  await abrirPainel(page, "estilo");
   await expect(page.getByTestId("estilo-card")).toHaveCount(0);
   await expect(page.getByTestId("prancha-estilos")).toContainText("Estilos indisponíveis no momento; o polígono usa o estilo Padrão.");
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));

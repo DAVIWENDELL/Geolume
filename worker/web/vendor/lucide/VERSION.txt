@@ -1,0 +1,3 @@
+Lucide 1.89.0 (ISC; ver LICENSE)
+Origem: npm lucide-static@1.89.0. icons.svg reune so os icones usados pela tela, um <symbol> por icone,
+com os tracos originais. Para acrescentar um icone, copie o conteudo de icons/<nome>.svg em um novo <symbol>.

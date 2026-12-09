@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { abrirJob, abrirPainel } from "./helpers.mjs";
 
 const fixture = (name) => fileURLToPath(new URL(`../../worker/tests/fixtures/${name}`, import.meta.url));
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -47,7 +48,7 @@ test("envia GeoJSON e acompanha ate concluir", async ({ page }) => {
 
 test("links dos arquivos", async ({ page, request }) => {
   await page.goto("/");
-  await page.locator(`[data-testid="jobs-row"][data-task-id="${completedTaskId}"]`).click();
+  await abrirJob(page, completedTaskId);
   await expect(page.getByTestId("detail-task-id")).toHaveText(completedTaskId);
   const links = page.getByTestId("detail-links").locator("a");
   await expect(links).toHaveText(["mapa.pdf", "memorial.pdf", "resultado.json"]);
@@ -62,6 +63,7 @@ test("links dos arquivos", async ({ page, request }) => {
 
 test("historico lista o job", async ({ page, request }) => {
   await page.goto("/");
+  await abrirPainel(page, "historico");
   const row = page.locator(`[data-testid="jobs-row"][data-task-id="${completedTaskId}"]`);
   await expect(row).toContainText("Concluído");
 
@@ -86,7 +88,7 @@ test("job com falha", async ({ page }) => {
 
 test("selecionar job do historico", async ({ page }) => {
   await page.goto("/");
-  await page.locator(`[data-testid="jobs-row"][data-task-id="${completedTaskId}"]`).click();
+  await abrirJob(page, completedTaskId);
   await expect(page.getByTestId("detail-task-id")).toHaveText(completedTaskId);
 
   const other = page.locator(`[data-testid="jobs-row"]:not([data-task-id="${completedTaskId}"])`).first();
@@ -142,6 +144,7 @@ test("api indisponivel", async ({ page }) => {
   await page.route(/\/jobs\?limit=/, (route) => route.abort());
   await page.route(/\/health$/, (route) => route.fulfill({ status: 500, body: "erro" }));
   await page.goto("/");
+  await abrirPainel(page, "historico");
   await expect(page.getByTestId("jobs-error")).toBeVisible();
   await expect(page.getByTestId("jobs-error").getByRole("button", { name: "Tentar novamente" })).toBeVisible();
   await expect(page.getByTestId("health")).toContainText("API indisponível");
@@ -230,6 +233,7 @@ for (const [width, height] of [[1440, 900], [768, 1024], [375, 812]]) {
   test(`layout sem rolagem horizontal ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
+    await abrirPainel(page, "historico");
     const firstRow = page.getByTestId("jobs-row").first();
     await expect(firstRow).toBeVisible();
 
@@ -242,11 +246,11 @@ for (const [width, height] of [[1440, 900], [768, 1024], [375, 812]]) {
       expect(box.x + box.width).toBeLessThanOrEqual(width);
     }
 
-    const detail = await page.getByTestId("detail").boundingBox();
+    // Tela larga: histórico no painel à esquerda da prancha. Abaixo de 1024 px: uma coluna, histórico antes dela.
+    const prancha = await page.getByTestId("preview").boundingBox();
     const table = await page.getByTestId("jobs-table").boundingBox();
-    // O redesign aprovado deixa o histórico compacto abaixo da área de trabalho
-    // também no desktop; ele não ocupa mais uma terceira coluna lateral.
-    expect(table.y).toBeGreaterThan(detail.y + detail.height - 1);
+    if (width >= 1024) expect(table.x + table.width).toBeLessThanOrEqual(prancha.x);
+    else expect(table.y + table.height).toBeLessThanOrEqual(prancha.y);
   });
 }
 
@@ -256,14 +260,18 @@ for (const [width, height] of [[768, 1024], [390, 844], [320, 640]]) {
   test(`controles secundários com alvo de toque de 44 px ${width}x${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
-    await page.locator(`[data-testid="jobs-row"][data-task-id="${completedTaskId}"] td`).first().click();
+    await abrirJob(page, completedTaskId);
     await expect(page.getByTestId("detail-status")).toHaveText("Concluído");
     await page.locator(".detalhes-tecnicos summary").click();
     await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
+    await abrirPainel(page, "camadas");
     await expect(page.getByTestId("map-tools")).toBeVisible();
+    await page.getByTestId("perfil").click(); // "Sair" fica no menu do usuário
 
     const alvos = {
+      perfil: page.getByTestId("perfil"),
       sair: page.getByTestId("logout"),
+      navegacao: page.locator('[data-nav="modelos"]'),
       atualizar: page.getByTestId("jobs-refresh"),
       outrasCamadas: page.getByTestId("camadas-mais").locator("summary"),
       detalhesTecnicos: page.locator(".detalhes-tecnicos summary"),
@@ -278,7 +286,7 @@ for (const [width, height] of [[768, 1024], [390, 844], [320, 640]]) {
     }
     for (const [nome, alvo] of Object.entries(alvos)) {
       const box = await alvo.boundingBox();
-      expect(box?.height, nome).toBeGreaterThanOrEqual(44);
+      expect(Math.round(box?.height * 100) / 100, nome).toBeGreaterThanOrEqual(44); // fração de pixel durante a animação do menu
     }
   });
 }

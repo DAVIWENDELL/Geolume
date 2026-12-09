@@ -3,14 +3,31 @@ import { createApi } from "./api.js";
 import { parseGeoJsonPreview, parseMetrics } from "./geo.js";
 import { CATALOGO_VAZIO, parseCatalogo } from "./layers.js";
 import { createMapView } from "./map.js";
-import { etapaArquivo, isCurrent, mensagemErro, motivoProcessar, isTerminal, normalizeStatus, summarize, validateUpload } from "./model.js";
+import {
+  etapaArquivo,
+  formatBytes,
+  isCurrent,
+  isTerminal,
+  mensagemErro,
+  motivoProcessar,
+  normalizeStatus,
+  seloDocumento,
+  statusLabel,
+  summarize,
+  validateUpload,
+} from "./model.js";
 import { createPoller } from "./poller.js";
 import {
   LAYOUTS,
   PRANCHA_PADRAO,
   alfaFromPercent,
   coresDoEstilo,
+  espessuraTexto,
+  formatoTexto,
+  layoutDe,
+  legendaTexto,
   pranchaFields,
+  pranchaTitle,
   polygonStyle,
   resumoEnvio,
   validateLogo,
@@ -22,6 +39,7 @@ import {
   renderArquivo,
   renderCamadasPanel,
   renderDetail,
+  renderDocumento,
   renderEstiloCards,
   renderHealth,
   renderJobs,
@@ -30,11 +48,13 @@ import {
   renderMessage,
   renderPranchaHead,
   renderPreview,
+  renderFormato,
   renderResumo,
   renderSession,
   renderSummary,
   renderUploadFile,
 } from "./render.js";
+import { createShell } from "./shell.js";
 
 const JOB_INTERVAL = 2_000;
 const LIST_INTERVAL = 5_000;
@@ -46,6 +66,7 @@ const EXPIRED = "Sua sessão expirou. Entre novamente.";
 // 401 fora do login: a sessão acabou no servidor (expirou, logout em outra aba, usuário desativado).
 const api = createApi(undefined, { onUnauthorized: () => state.user && signOut(EXPIRED) });
 const $ = (testid) => document.querySelector(`[data-testid="${testid}"]`);
+const shell = createShell();
 
 const ui = {
   health: $("health"),
@@ -54,6 +75,20 @@ const ui = {
   file: $("upload-file"),
   message: $("upload-message"),
   submit: $("upload-submit"),
+  submitTexto: document.querySelector("[data-submit-texto]"),
+  fileRemove: $("upload-remove"),
+  folha: document.querySelector("[data-folha]"),
+  soApp: document.querySelectorAll("[data-so-app]"), // barra superior, editor e barra de status
+  perfilPapel: document.querySelector("[data-perfil-papel]"),
+  poligono: $("polygon-button"),
+  mapaBotoes: document.querySelectorAll("[data-mapa]"),
+  zoom: $("zoom-valor"),
+  barraZoom: document.querySelector('[data-barra="zoom"]'),
+  espessura: document.querySelector("[data-espessura]"),
+  legendaTexto: document.querySelector("[data-legenda-texto]"),
+  paginaTexto: document.querySelector("[data-pagina-texto]"),
+  elementosTexto: document.querySelector("[data-elementos-texto]"),
+  avisosJob: document.querySelectorAll("[data-aviso-job]"),
   detail: $("detail"),
   summary: $("summary"),
   jobsBody: document.querySelector("[data-jobs-body]"),
@@ -72,7 +107,6 @@ const ui = {
   loginMessage: $("login-message"),
   session: $("session"),
   logout: $("logout"),
-  pranchaForm: $("prancha-form"),
   pranchaHead: $("prancha-head"),
   pranchaMessage: $("prancha-message"),
   pranchaLogo: $("prancha-input-logo"),
@@ -103,7 +137,24 @@ const jobsLoadingRow = ui.jobsBody.querySelector("[data-jobs-loading]").cloneNod
 // Catálogo de GET /camadas, pedido só depois do login. Até chegar (ou se falhar), CATALOGO_VAZIO:
 // polígono sem mapa-base e nenhum tile. Escolhas de camadas só em memória, até o logout.
 let catalogo = CATALOGO_VAZIO;
-const mapView = createMapView($("preview-map"), { onChange: (mapState) => renderMapTools(ui.preview, mapState, catalogo) });
+const mapView = createMapView($("preview-map"), {
+  onChange: showMapTools,
+  onZoom(nivel) {
+    ui.zoom.textContent = nivel ?? "—";
+    ui.barraZoom.textContent = nivel == null ? "" : `Zoom ${nivel}`;
+  },
+  // Na tela larga a página não rola, então a roda do mouse pode dar zoom; nas menores ela rola a página.
+  rodaDoMouse: () => matchMedia("(min-width: 1024px)").matches,
+});
+// Painéis abrem e fecham: o mapa acompanha o espaço que sobrou.
+new ResizeObserver(() => mapView.resize()).observe($("preview-map"));
+
+/** Aba Camadas, legenda e botões do mapa a partir do estado do mapa. */
+function showMapTools(mapState) {
+  renderMapTools(ui.app, mapState, catalogo);
+  for (const botao of ui.mapaBotoes) botao.disabled = !mapState.visible;
+  ui.poligono.setAttribute("aria-pressed", String(mapState.view.polygon));
+}
 
 const estiloEscolhido = () => ui.pranchaEstilos.querySelector('input[name="prancha-estilo"]:checked')?.value ?? "";
 
@@ -112,8 +163,7 @@ function showCatalogo(next, { erro = false } = {}) {
   catalogo = next;
   renderCamadasPanel(ui.camadas, catalogo, { erro });
   renderEstiloCards(ui.pranchaEstilos, catalogo.estilos, estiloEscolhido() || PRANCHA_PADRAO.estilo);
-  mapView.setCatalogo(catalogo);
-  renderMapTools(ui.preview, mapView.state, catalogo);
+  mapView.setCatalogo(catalogo); // avisa showMapTools, já com o catálogo novo
   showEnvio(); // os nomes dos estilos do resumo vêm do catálogo
 }
 
@@ -184,7 +234,10 @@ async function refreshJobs({ isStale }) {
     const key = JSON.stringify(jobs);
     if (key !== state.jobsKey) {
       state.jobsKey = key;
-      renderJobs(ui.jobsBody, jobs, state.selectedTaskId, (job) => selectJob(job));
+      renderJobs(ui.jobsBody, jobs, state.selectedTaskId, (job) => {
+        selectJob(job);
+        shell.mostrarCentro();
+      });
     }
   } catch (err) {
     if (isStale()) return false;
@@ -237,6 +290,7 @@ function pollSelected(taskId) {
       state.warning = null;
       state.job = toJob(data, state.job);
       renderDetail(ui.detail, state.job);
+      showDocumento();
       if (state.job.status !== previous) reloadJobs();
       if (state.job.status === "completed" && previous !== "completed") loadMetrics(taskId);
       return !isTerminal(state.job.status);
@@ -284,12 +338,49 @@ function jobPrancha(prancha) {
   return { ...prancha, logo };
 }
 
-/** Etapas 2 e 4 do envio: situação do arquivo escolhido e resumo do que vai para o mapa.pdf. */
-function showEnvio() {
+function etapaAtual() {
   const file = state.file;
   const preview = state.preview?.file === file ? state.preview.result : null;
-  renderArquivo(ui.arquivo, etapaArquivo({ file, check: validateUpload(file), preview }));
-  renderResumo(ui.resumo, resumoEnvio(pranchaValues(), { estilos: catalogo.estilos, logo: Boolean(state.logo?.url) }));
+  return etapaArquivo({ file, check: validateUpload(file), preview });
+}
+
+/** Barra superior e barra de status: o arquivo escolhido tem prioridade; senão, o job aberto (como no mapa). */
+function showDocumento() {
+  const file = state.file;
+  const job = file ? null : state.job;
+  const selo = seloDocumento({ estado: etapaAtual().estado, status: job?.status ?? null });
+  renderDocumento(document, {
+    titulo: pranchaTitle(job ? job.prancha?.projeto : PRANCHA_INPUTS.projeto.value),
+    arquivo: file?.name ?? job?.input_filename ?? "",
+    tamanho: file ? formatBytes(file.size) : "",
+    selo,
+    validacao: file ? `Validação: ${selo.texto}` : "",
+    processamento: state.job ? `Processamento: ${statusLabel(state.job.status)}` : "",
+    editavel: !job,
+    taskId: job?.status === "completed" ? job.task_id : null,
+  });
+  for (const aviso of ui.avisosJob) aviso.hidden = !job;
+}
+
+/** Painel Projeto e propriedades: situação do arquivo e o que vai para o mapa.pdf. */
+function showEnvio() {
+  const values = pranchaValues();
+  renderArquivo(ui.arquivo, etapaAtual());
+  ui.fileRemove.hidden = !state.file;
+  renderResumo(ui.resumo, resumoEnvio(values, { estilos: catalogo.estilos, logo: Boolean(state.logo?.url) }));
+  for (const campo of ["cor_contorno", "cor_preenchimento"]) {
+    document.querySelector(`[data-hex="${campo}"]`).textContent = values[campo].toUpperCase();
+  }
+  ui.espessura.textContent = espessuraTexto(values.estilo, catalogo.estilos);
+  const layout = layoutDe(values.legenda);
+  const formato = formatoTexto(layout);
+  ui.legendaTexto.textContent = legendaTexto(layout);
+  ui.paginaTexto.textContent = `${formato.nome}, ${formato.medida}`;
+  ui.elementosTexto.textContent = `Norte, escala e dados do imóvel${layout.quadros.tabela ? "; tabela de vértices" : ". Vértices só no memorial"}`;
+  // A folha segue o que está na tela: o job aberto usa o layout dele; sem job, o escolhido em Modelos.
+  const job = !state.file && state.selectedTaskId != null;
+  renderFormato(document, job ? layoutDe(state.job?.prancha?.legenda) : layout);
+  showDocumento();
 }
 
 /** Arquivo selecionado tem prioridade; senão, o job selecionado; senão, o convite. */
@@ -302,34 +393,34 @@ function showPreview() {
     const ready = state.preview?.file === file ? state.preview.result : null;
     if (!readable || !ready) {
       mapView.clear();
-      return renderPreview(ui.preview, { message: readable ? `Lendo ${file.name}…` : PREVIEW_IDLE });
+      return renderPreview(ui.app, { message: readable ? `Lendo ${file.name}…` : PREVIEW_IDLE });
     }
     if (!ready.ok) {
       mapView.clear();
-      return renderPreview(ui.preview, {
+      return renderPreview(ui.app, {
         message: `${file.name}: ${ready.message} O processamento provavelmente falhará; você ainda pode enviar para confirmar.`,
         kind: "error",
       });
     }
-    return renderPreview(ui.preview, { message: drawOrNotice(ready, `${file.name}: polígono pronto para processar.`) });
+    return renderPreview(ui.app, { message: drawOrNotice(ready, `${file.name}: polígono pronto para processar.`) });
   }
 
   const taskId = state.selectedTaskId;
   showPrancha(jobPrancha(state.job?.prancha), taskId != null);
   if (taskId == null) {
     mapView.clear();
-    return renderPreview(ui.preview, { message: PREVIEW_IDLE });
+    return renderPreview(ui.app, { message: PREVIEW_IDLE });
   }
   const metrics = state.metrics.get(taskId) ?? null;
   const shape = state.shapes.get(taskId);
-  if (shape) return renderPreview(ui.preview, { message: drawOrNotice(shape, `Job selecionado: ${shape.name}.`), metrics });
+  if (shape) return renderPreview(ui.app, { message: drawOrNotice(shape, `Job selecionado: ${shape.name}.`), metrics });
   mapView.clear();
   const input = state.inputs.get(taskId);
   if (!input || input.loading) {
     const name = state.job?.input_filename;
-    return renderPreview(ui.preview, { message: name ? `Carregando a geometria de ${name}…` : "Carregando a geometria do job…", metrics });
+    return renderPreview(ui.app, { message: name ? `Carregando a geometria de ${name}…` : "Carregando a geometria do job…", metrics });
   }
-  return renderPreview(ui.preview, { message: input.message, kind: "error", metrics });
+  return renderPreview(ui.app, { message: input.message, kind: "error", metrics });
 }
 
 /** Geometria original de um job do histórico; o cache por task_id impede misturar respostas. */
@@ -391,9 +482,14 @@ ui.camadas.addEventListener("change", (event) => {
   const input = event.target;
   if (input.dataset.testid === "polygon-toggle") mapView.setPolygonVisible(input.checked);
   // Camada recusada (desabilitada ou desconhecida): o controle volta para a atual.
-  else if (input.name === "map-base" && !mapView.setBase(input.value)) renderMapTools(ui.preview, mapView.state, catalogo);
+  else if (input.name === "map-base" && !mapView.setBase(input.value)) showMapTools(mapView.state);
 });
 $("polygon-fit").addEventListener("click", () => mapView.fit());
+$("map-center").addEventListener("click", () => mapView.center());
+ui.poligono.addEventListener("click", () => mapView.setPolygonVisible(!mapView.state.view.polygon));
+for (const botao of document.querySelectorAll("[data-zoom]")) {
+  botao.addEventListener("click", () => mapView.zoomBy(Number(botao.dataset.zoom)));
+}
 
 // ---- Prancha ------------------------------------------------------------
 
@@ -418,7 +514,9 @@ function pranchaCheck() {
 function updateSubmit() {
   const motivo = motivoProcessar({ sending: state.sending, arquivoOk: validateUpload(state.file).ok, pranchaOk: pranchaCheck().ok });
   ui.submit.disabled = Boolean(motivo);
-  ui.envioMotivo.textContent = state.sending ? "" : motivo; // durante o envio o próprio botão diz "Enviando…"
+  // Durante o envio o próprio botão diz "Enviando…".
+  ui.envioMotivo.textContent = state.sending ? "" : motivo || "Pronto para processar";
+  ui.envioMotivo.toggleAttribute("data-pronto", !motivo);
 }
 
 function pranchaChanged() {
@@ -513,7 +611,7 @@ async function submit() {
   const session = state.session;
   state.sending = true;
   ui.submit.disabled = true;
-  ui.submit.textContent = "Enviando…";
+  ui.submitTexto.textContent = "Enviando…";
   renderMessage(ui.message, "");
   try {
     const queued = await api.enqueue(file, { fields, logo });
@@ -542,26 +640,34 @@ async function submit() {
     const motivo = mensagemErro(err.message).replace(/\.$/, "");
     uploadNotice(`Não foi possível enviar: ${motivo}.`, "error");
   } finally {
-    ui.submit.textContent = "Processar";
+    ui.submitTexto.textContent = "Processar";
   }
 }
 
 ui.input.addEventListener("change", () => setFile(ui.input.files[0]));
 ui.submit.addEventListener("click", submit);
+ui.fileRemove.addEventListener("click", () => {
+  ui.input.value = "";
+  setFile(null);
+  ui.input.focus(); // o botão some: o foco volta para o seletor
+});
 
-for (const type of ["dragenter", "dragover"]) {
-  ui.drop.addEventListener(type, (event) => {
-    event.preventDefault();
-    ui.drop.classList.add("is-dragging");
-  });
+// Soltar o arquivo vale no painel Projeto e em cima da folha.
+for (const alvo of [ui.drop, ui.folha]) {
+  for (const type of ["dragenter", "dragover"]) {
+    alvo.addEventListener(type, (event) => {
+      event.preventDefault();
+      alvo.classList.add("is-dragging");
+    });
+  }
+  for (const type of ["dragleave", "drop"]) {
+    alvo.addEventListener(type, (event) => {
+      event.preventDefault();
+      alvo.classList.remove("is-dragging");
+    });
+  }
+  alvo.addEventListener("drop", (event) => event.dataTransfer.files.length && setFile(event.dataTransfer.files[0]));
 }
-for (const type of ["dragleave", "drop"]) {
-  ui.drop.addEventListener(type, (event) => {
-    event.preventDefault();
-    ui.drop.classList.remove("is-dragging");
-  });
-}
-ui.drop.addEventListener("drop", (event) => setFile(event.dataTransfer.files[0]));
 
 // ---- Copiar ids ---------------------------------------------------------
 
@@ -583,9 +689,10 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
 function start(user) {
   state.user = user;
   renderSession(ui.session, user);
+  ui.perfilPapel.textContent = user.role === "admin" ? "Administrador" : "Membro";
   renderMessage(ui.loginMessage, "");
   ui.login.hidden = true;
-  ui.app.hidden = false;
+  for (const el of ui.soApp) el.hidden = false;
   renderDetail(ui.detail, null);
   showPreview();
   listPoller.start();
@@ -610,12 +717,12 @@ function signOut(message = "", kind = "error") {
   state.preview = null;
 
   resetPrancha(); // personalização não passa para o próximo usuário
-  ui.pranchaForm.open = false;
+  shell.reset();
   ui.input.value = "";
   setFile(null); // descarta leitura pendente e limpa pré-visualização e mapa
   mapView.reset(); // camadas voltam ao padrão para a próxima sessão
   showCatalogo(CATALOGO_VAZIO); // o próximo login pede o catálogo de novo
-  ui.submit.textContent = "Processar";
+  ui.submitTexto.textContent = "Processar";
   renderMessage(ui.message, "");
   renderDetail(ui.detail, null);
   ui.jobsBody.replaceChildren(jobsLoadingRow.cloneNode(true));
@@ -625,7 +732,8 @@ function signOut(message = "", kind = "error") {
   ui.jobsErrorText.textContent = "";
 
   renderSession(ui.session, null);
-  ui.app.hidden = true;
+  ui.perfilPapel.textContent = "";
+  for (const el of ui.soApp) el.hidden = true;
   ui.login.hidden = false;
   renderMessage(ui.loginMessage, message, message ? kind : undefined);
 }

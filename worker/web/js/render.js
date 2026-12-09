@@ -2,7 +2,7 @@
 import { formatMetrics } from "./geo.js";
 import { camadaAtivavel, grupos, legendItems } from "./layers.js";
 import { fileLinks, formatBytes, isTerminal, mensagemErro, normalizeStatus, statusLabel } from "./model.js";
-import { pranchaTitle, responsavelLine } from "./prancha.js";
+import { formatoTexto, layoutDe, pranchaTitle, responsavelLine } from "./prancha.js";
 
 const STEPS = ["queued", "started", "end"];
 const STEP_INDEX = { queued: 0, started: 1, completed: 2, failed: 2 };
@@ -172,7 +172,11 @@ export function renderPranchaHead(root, view) {
   }
 
   const layout = view?.legenda || "nenhuma";
-  root.querySelector('[data-testid="prancha-miniatura"]').dataset.layout = layout;
+  const mini = root.querySelector('[data-testid="prancha-miniatura"]');
+  if (mini.dataset.layout !== layout || !mini.firstChild) {
+    mini.dataset.layout = layout;
+    mini.replaceChildren(miniatura(layoutDe(layout)));
+  }
   const legenda = root.querySelector('[data-testid="prancha-legenda"]');
   legenda.hidden = layout === "nenhuma";
   legenda.dataset.posicao = layout;
@@ -187,16 +191,67 @@ export function renderAmostraPoligono(root, { color, fillColor, fillOpacity }) {
   root.style.setProperty("--poligono-preenchimento", rgba(fillColor, fillOpacity));
 }
 
-/** Miniatura da prancha: blocos na posição de mapa.pdf; a legenda segue data-layout. */
-function miniatura(layout) {
-  const mini = el("span", { class: "prancha-mini", "data-layout": layout, "aria-hidden": "true" });
-  for (const parte of ["mini-mapa", "mini-coluna", "mini-tabela", "mini-legenda"]) mini.append(el("span", { class: parte }));
-  return mini;
+const SVG = "http://www.w3.org/2000/svg";
+
+/** Ícone do conjunto local (vendor/lucide/icons.svg); nome sempre fixo no código. */
+function icone(nome, classe = "") {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", `ico ${classe}`.trim());
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", `/vendor/lucide/icons.svg#${nome}`);
+  svg.append(use);
+  return svg;
+}
+
+/** Desenho esquemático da folha: só título, área do mapa e quadros, nas posições do PDF. Sem nenhum mapa. */
+function miniatura({ pagina: [largura, altura], mapa, quadros, moderna, solto }) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "mini");
+  svg.setAttribute("viewBox", `0 0 ${largura} ${altura}`);
+  svg.setAttribute("aria-hidden", "true");
+  if (moderna) svg.dataset.moderna = "";
+  if (solto) svg.dataset.solto = "";
+  const ret = (pai, classe, x, y, w, h) => {
+    const r = document.createElementNS(SVG, "rect");
+    for (const [nome, valor] of Object.entries({ class: classe, x, y, width: w, height: h })) r.setAttribute(nome, valor);
+    pai.append(r);
+  };
+  ret(svg, "mini-folha", 0, 0, largura, altura);
+  if (moderna) ret(svg, "mini-faixa", 8, 6, largura - 16, 18);
+  ret(svg, "mini-titulo", moderna ? 14 : mapa[0], 11, largura * 0.4, 7);
+  ret(svg, "mini-mapa", ...mapa);
+  for (const [nome, caixa] of Object.entries(quadros)) {
+    if (!caixa) continue;
+    const [x, y, w, h] = caixa;
+    const grupo = document.createElementNS(SVG, "g");
+    grupo.setAttribute("class", `mini-${nome}`);
+    ret(grupo, "mini-quadro", x, y, w, h);
+    ret(grupo, "mini-cabeca", x + 4, y + 4, Math.min(w * 0.5, 34), 4);
+    for (let linha = y + 12, i = 0; linha + 3 < y + h - 2 && i < 6; linha += 6.5, i += 1) {
+      ret(grupo, "mini-linha", x + 4, linha, (w - 8) * (i % 2 ? 0.7 : 0.9), 2.4);
+    }
+    svg.append(grupo);
+  }
+  return svg;
+}
+
+/** Folha do centro no formato do layout: orientação, rótulo do tamanho e esquema do estado vazio. */
+export function renderFormato(doc, layout) {
+  const { nome, medida } = formatoTexto(layout);
+  doc.querySelector("[data-folha]").dataset.orientacao = nome === "A4 retrato" ? "retrato" : "paisagem";
+  doc.querySelector("[data-formato]").textContent = nome;
+  doc.querySelector("[data-formato-mm]").textContent = medida;
+  const vazio = doc.querySelector("[data-folha-vazia]");
+  if (vazio.dataset.layout === layout.valor) return;
+  vazio.dataset.layout = layout.valor;
+  vazio.replaceChildren(miniatura(layout));
 }
 
 /** Cartões de layout, uma vez: um rádio por layout, nome como rótulo e descrição acessível. */
 export function renderLayoutCards(root, layouts, selecionado) {
-  for (const { valor, nome, descricao } of layouts) {
+  for (const layout of layouts) {
+    const { valor, nome, descricao } = layout;
     const card = el("label", { class: "prancha-layout-card" });
     const radio = el("input", {
       type: "radio",
@@ -207,17 +262,64 @@ export function renderLayoutCards(root, layouts, selecionado) {
       "aria-describedby": `prancha-layout-desc-${valor}`,
     });
     radio.checked = valor === selecionado;
-    const texto = el("span", { class: "prancha-layout-texto" });
+    const texto = el("span", { class: "modelo-texto" });
     texto.append(
-      el("span", { class: "prancha-layout-nome", id: `prancha-layout-nome-${valor}` }, nome),
-      el("span", { class: "prancha-layout-desc", id: `prancha-layout-desc-${valor}` }, descricao),
+      el("span", { class: "modelo-nome", id: `prancha-layout-nome-${valor}` }, nome),
+      el("span", { class: "dica", id: `prancha-layout-desc-${valor}` }, descricao),
     );
-    card.append(radio, miniatura(valor), texto);
+    const img = el("span", { class: "modelo-img" });
+    img.append(miniatura(layout));
+    card.append(radio, img, texto, icone("circle-check", "modelo-marca"));
     root.append(card);
   }
 }
 
-const TILES_FAILED ="Mapa-base indisponível no momento; o polígono continua visível.";
+const ICONE_DOC = { mapa: "file-down", memorial: "file-text", resultado: "braces" };
+
+/**
+ * Barra superior e barra de status. Exportar e Memorial só valem para o job concluído que está no mapa.
+ * view: { titulo, arquivo, tamanho, selo: { tom, texto }, validacao, processamento, editavel, taskId }
+ */
+export function renderDocumento(doc, view) {
+  const q = (sel) => doc.querySelector(sel);
+  q("[data-topo-titulo]").textContent = view.titulo;
+  q("[data-topo-titulo]").title = view.titulo;
+  q("[data-topo-arquivo]").textContent = view.arquivo || "";
+  q("[data-abrir-textos]").hidden = !view.editavel;
+  q("[data-topo-selo]").dataset.tom = view.selo.tom;
+  q("[data-topo-selo-texto]").textContent = view.selo.texto;
+  q('[data-barra="arquivo"]').textContent = view.arquivo;
+  q('[data-barra="tamanho"]').textContent = view.tamanho;
+  q('[data-barra="validacao"]').textContent = view.validacao;
+  q('[data-barra="processamento"]').textContent = view.processamento;
+
+  const lista = q("[data-exportar-lista]");
+  const links = view.taskId ? fileLinks(view.taskId) : [];
+  q('[data-testid="exportar"]').disabled = !links.length;
+  if (lista.dataset.taskId !== (view.taskId ?? "")) {
+    lista.dataset.taskId = view.taskId ?? ""; // só refaz ao trocar de job: um menu aberto não pisca a cada consulta
+    lista.replaceChildren(...links.map(({ kind, filename, titulo, href }) => {
+      const item = el("a", { class: "menu-item", href, download: filename });
+      const texto = el("span");
+      texto.append(el("strong", {}, titulo), el("span", { class: "dica" }, filename));
+      item.append(icone(ICONE_DOC[kind]), texto);
+      return item;
+    }));
+  }
+  const memorial = q("[data-memorial]");
+  const link = links.find(({ kind }) => kind === "memorial");
+  if (link) {
+    memorial.setAttribute("href", link.href);
+    memorial.setAttribute("download", link.filename);
+    memorial.removeAttribute("aria-disabled");
+  } else {
+    memorial.removeAttribute("href");
+    memorial.removeAttribute("download");
+    memorial.setAttribute("aria-disabled", "true");
+  }
+}
+
+const TILES_FAILED = "Mapa-base indisponível no momento; o polígono continua visível.";
 
 const CATALOGO_ERRO = "Camadas indisponíveis no momento. O polígono continua visível, sem mapa-base.";
 const GRUPOS = [
