@@ -428,30 +428,88 @@ test("histórico mostra o layout do job; job antigo fica no Padrão", async ({ p
   await expect(page.getByTestId("prancha-legenda")).toBeHidden();
 });
 
-test("moldura escolhida na tela sai no mapa.pdf, com a folha na orientação certa", async ({ page }) => {
-  test.slow();
+/** Palavras do PDF com a caixa em mm (pdftotext -bbox dá pontos, origem no canto superior esquerdo). */
+function palavras(pdf) {
+  const html = poppler(["pdftotext", "-bbox", "-", "-"], pdf).toString("utf-8");
+  const mm = (pt) => (Number(pt) * 25.4) / 72;
+  return [...html.matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="[\d.]+" yMax="[\d.]+">([^<]*)<\/word>/g)]
+    .map(([, x, y, texto]) => ({ texto, x: mm(x), y: mm(y) }));
+}
+
+/** Primeira palavra de um rótulo de várias palavras ("Norte e escala" → Norte seguido de e, escala). */
+function rotulo(lista, frase) {
+  const partes = frase.split(" ");
+  const i = lista.findIndex((_, k) => partes.every((p, j) => lista[k + j]?.texto === p));
+  return i < 0 ? null : lista[i];
+}
+
+const TITULOS = { imovel: "Dados do imóvel", tecnico: "Dados técnicos", legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices" };
+
+test("os oito modelos: cada envio assíncrono gera o mapa.pdf do próprio modelo", async ({ page }) => {
+  test.setTimeout(600_000);
+  const { LAYOUTS } = await import("../../worker/web/js/prancha.js");
+  expect(LAYOUTS).toHaveLength(8);
   await abrir(page);
-  await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
-  await expect(polygon(page)).toHaveCount(1);
-  for (const [valor, formato, tamanho] of [["retrato", "A4 retrato", [595, 842]], ["moderno", "A4 paisagem", [842, 595]]]) {
+  const vistos = new Set();
+  for (const layout of LAYOUTS) {
+    const { valor, pagina, quadros } = layout;
+    const retrato = pagina[0] < pagina[1];
     await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
     await escolherLayout(page, valor);
-    await expect(page.getByTestId("formato")).toHaveText(formato);
+    await expect(page.getByTestId("formato"), valor).toHaveText(retrato ? "A4 retrato" : "A4 paisagem");
     await expect(polygon(page)).toBeVisible();
-    // O id vem do próprio envio: até a resposta chegar, a tela ainda mostra o job anterior, já concluído.
-    const resposta = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/jobs");
+
+    // O id vem da resposta 202 deste envio; até ela chegar, a tela ainda mostra o job anterior.
+    const resposta = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/jobs/async");
     await page.getByTestId("upload-submit").click();
-    const taskId = (await (await resposta).json()).task_id;
+    const res = await resposta;
+    expect(res.status(), valor).toBe(202);
+    const taskId = (await res.json()).task_id;
+    expect(vistos.has(taskId), valor).toBe(false);
+    vistos.add(taskId);
     await expect(page.getByTestId("detail-task-id")).toHaveText(taskId);
     await expect(page.getByTestId("detail-status")).toHaveText("Concluído", { timeout: 90_000 });
-    expect((await concluido(a, taskId)).prancha.legenda).toBe(valor);
+    // Sem nenhuma personalização (Padrão) o job guarda prancha nula, como os jobs antigos.
+    expect((await concluido(a, taskId)).prancha?.legenda ?? "nenhuma", valor).toBe(valor);
+
     const pdf = await (await a.get(`/jobs/${taskId}/files/mapa`)).body();
-    const [, largura, altura] = poppler(["pdfinfo", "-"], pdf).toString("utf-8").match(/Page size: +([0-9.]+) x ([0-9.]+)/);
-    expect([largura, altura].map((v) => Math.round(Number(v)))).toEqual(tamanho);
-    expect(poppler(["pdftotext", "-layout", "-", "-"], pdf).toString("utf-8")).toContain("Norte e escala");
+    const info = poppler(["pdfinfo", "-"], pdf).toString("utf-8");
+    expect(info, valor).toMatch(/^Pages:\s+1$/m);
+    const [, largura, altura] = info.match(/Page size: +([0-9.]+) x ([0-9.]+)/);
+    expect([largura, altura].map((v) => Math.round(Number(v))), valor).toEqual(retrato ? [595, 842] : [842, 595]);
+
+    const lista = palavras(pdf);
+    const texto = lista.map((p) => p.texto).join(" ");
+    expect(texto, valor).toContain("Sítio Boa Vista");
+    // Tabela de vértices: em todos, menos no Mapa aberto, que manda a lista para o memorial.
+    expect(Boolean(rotulo(lista, "Tabela de vértices")), valor).toBe(Boolean(quadros.tabela));
+    if (!quadros.tabela) expect(texto, valor).toContain("(lista no memorial)");
+
+    if (layout.solto) {
+      // Originais: sem quadros; a legenda (se houver) diz qual é qual pela posição.
+      expect(rotulo(lista, "Norte e escala"), valor).toBeNull();
+      const legenda = rotulo(lista, "Legenda");
+      if (!quadros.legenda) expect(legenda, valor).toBeNull();
+      else expect(legenda.x, valor).toBeCloseTo({ lateral: 218, inferior: 120 }[valor], 0);
+    } else {
+      // Molduras: cada título de quadro onde a miniatura (LAYOUTS, o mesmo da tela) diz que ele está.
+      for (const [nome, caixa] of Object.entries(quadros)) {
+        if (!caixa) continue;
+        const achado = rotulo(lista, TITULOS[nome]);
+        expect(achado, `${valor}: ${TITULOS[nome]}`).not.toBeNull();
+        expect(Math.abs(achado.x - (caixa[0] + 2)), `${valor}: x de ${TITULOS[nome]}`).toBeLessThan(1.5);
+        expect(Math.abs(achado.y - (caixa[1] + 1.5)), `${valor}: y de ${TITULOS[nome]}`).toBeLessThan(2.5);
+      }
+    }
+    // Faixa verde do Moderno: só nele o topo da folha sai pintado.
+    const raster = rasterizar(pdf);
+    const faixa = contarPixels(raster, hex("#093D30"), 6);
+    if (layout.moderna) expect(faixa, valor).toBeGreaterThan(100_000);
+    else expect(faixa, valor).toBeLessThan(1_000);
+
     // O job aberto mantém a folha dele, mesmo que outro modelo seja escolhido para o próximo envio.
-    await escolherLayout(page, "nenhuma");
-    await expect(page.getByTestId("formato")).toHaveText(formato);
+    await escolherLayout(page, retrato ? "nenhuma" : "retrato");
+    await expect(page.getByTestId("formato")).toHaveText(retrato ? "A4 retrato" : "A4 paisagem");
   }
 });
 
