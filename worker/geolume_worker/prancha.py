@@ -17,11 +17,13 @@ from PIL import Image, ImageOps
 
 from geolume_worker.camadas import ALFA_PADRAO, ESTILO_PADRAO, ESTILOS, validar_alfa
 from geolume_worker.errors import InvalidInputError
+from geolume_worker.molduras import MOLDURAS
 
 TEXTO_MAX = 100
 COR_CONTORNO_PADRAO = "#C80000"
 COR_PREENCHIMENTO_PADRAO = "#FFC800"
-LEGENDAS = ("nenhuma", "lateral", "inferior")
+# O campo "legenda" escolhe o layout da folha: os três originais e as molduras de molduras.py.
+LEGENDAS = ("nenhuma", "lateral", "inferior", *MOLDURAS)
 
 LOGO_MAX_BYTES = 2 * 1024 * 1024
 LOGO_MAX_LADO = 1000
@@ -84,7 +86,7 @@ def validar_prancha(dados: dict | None) -> Prancha:
         legenda = "nenhuma"
     if not isinstance(legenda, str) or legenda not in LEGENDAS:
         # Mensagem fixa: o valor recebido nunca volta ao cliente.
-        raise InvalidInputError("legenda_invalida", "Legenda deve ser 'nenhuma', 'lateral' ou 'inferior'.")
+        raise InvalidInputError("legenda_invalida", "Layout da prancha inválido.")
     logo = dados.get("logo", False)
     if not isinstance(logo, bool):
         raise InvalidInputError("logo_invalida", "Indicador de logo inválido.")
