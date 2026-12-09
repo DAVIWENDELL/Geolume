@@ -311,6 +311,17 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 /* ---- Centro: a folha é a protagonista ----------------------------------------------------- */
 .centro { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 12px; background: var(--bancada); }
 .preview { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; }
+.rascunho {
+  flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 6px 6px 12px;
+  border: 1px solid var(--verde); border-radius: var(--raio); background: var(--verde-tenue); font-size: var(--t-sm);
+}
+.rascunho > .ico { flex: none; width: 16px; height: 16px; color: var(--verde); }
+.rascunho-texto { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.rascunho-modelo { display: inline-block; margin-left: 10px; color: var(--texto-suave); white-space: nowrap; }
+.rascunho-modelo span { font-weight: 600; color: var(--texto); }
+.rascunho-aviso { flex: 1 0 100%; padding: 6px 10px; border-radius: var(--raio-p); background: var(--alerta-fundo); color: var(--alerta); font-weight: 550; }
+.btn-nova-versao { flex: none; margin-left: auto; }
+.btn-nova-versao + .detalhes-tecnicos { margin-left: 0; }
 .ferramentas { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .preview-message { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--t-xs); color: var(--texto-suave); }
 .preview-message[data-kind="error"] {

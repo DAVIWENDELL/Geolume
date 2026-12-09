@@ -171,6 +171,13 @@
     <div class="centro" data-centro>
       <section class="preview" data-testid="preview" aria-labelledby="preview-title">
         <h2 class="visually-hidden" id="preview-title">Pré-visualização</h2>
+        <!-- Rascunho de nova versão de um job concluído; o job de origem não muda. -->
+        <div class="rascunho" data-testid="rascunho" hidden>
+          <svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#copy"></use></svg>
+          <p class="rascunho-texto"><strong>Rascunho</strong> <span data-rascunho-origem></span><span class="rascunho-modelo">Modelo: <span data-testid="rascunho-modelo"></span></span></p>
+          <button class="btn" type="button" data-testid="rascunho-descartar">Descartar</button>
+          <p class="rascunho-aviso" data-testid="rascunho-aviso" role="status" hidden></p>
+        </div>
         <div class="ferramentas">
           <div class="grupo" role="group" aria-label="Ferramentas do mapa">
             <button class="btn-icone" data-testid="polygon-fit" data-mapa type="button" aria-label="Enquadrar polígono" data-dica="Enquadrar polígono" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#scan"></use></svg></button>
@@ -226,6 +233,7 @@
             <p class="detail-file" data-detail-file></p>
             <strong class="status" data-testid="detail-status"></strong>
             <span class="detail-activity" data-activity hidden>Consultando…</span>
+            <button class="btn btn-contorno btn-nova-versao" type="button" data-testid="nova-versao" hidden><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#copy"></use></svg>Criar nova versão</button>
             <details class="detalhes-tecnicos">
               <summary>Detalhes técnicos</summary>
               <dl class="ids">

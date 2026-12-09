@@ -224,3 +224,22 @@ test("403 nao chama onUnauthorized", async () => {
   await assert.rejects(createApi(impl, { onUnauthorized: () => chamadas++ }).listJobs());
   assert.equal(chamadas, 0);
 });
+
+// ---- Nova versão: arquivo original e logo como Blob ---------------------------
+
+test("getInputArquivo devolve os bytes do GeoJSON original, sem recodificar", async () => {
+  const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x7b, 0x7d, 0xc3, 0xa9]); // BOM, "{}", "é"
+  const { impl, calls } = fakeFetch(() => new Response(bytes, { status: 200 }));
+  const blob = await createApi(impl).getInputArquivo("a/b");
+  assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes);
+  assert.deepEqual(calls.map((c) => [c.method, c.url]), [["GET", "/jobs/a%2Fb/input"]]);
+});
+
+test("getLogo pede a rota autenticada do job e devolve Blob; 404 vira ApiError", async () => {
+  const { impl, calls } = fakeFetch((url) =>
+    url.startsWith("/jobs/x/") ? new Response(new Uint8Array([137, 80]), { status: 200 }) : json(404, { detail: "Logo não disponível" }));
+  const api = createApi(impl);
+  assert.equal((await api.getLogo("x")).size, 2);
+  await assert.rejects(api.getLogo("y"), { message: "Logo não disponível", status: 404 });
+  assert.deepEqual(calls.map((c) => c.url), ["/jobs/x/logo", "/jobs/y/logo"]);
+});

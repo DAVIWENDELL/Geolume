@@ -119,6 +119,11 @@ const ui = {
   arquivo: document.querySelector("[data-arquivo]"),
   resumo: $("envio-resumo"),
   envioMotivo: $("envio-motivo"),
+  novaVersao: $("nova-versao"),
+  rascunho: $("rascunho"),
+  rascunhoOrigem: document.querySelector("[data-rascunho-origem]"),
+  rascunhoModelo: $("rascunho-modelo"),
+  rascunhoAviso: $("rascunho-aviso"),
 };
 
 // Campos da prancha pelo nome que a API espera.
@@ -183,7 +188,14 @@ const state = {
   inputs: new Map(), // task_id -> { loading } | { message, retry? } enquanto não há shape
   metrics: new Map(), // task_id -> { areaHa, perimetroM } | null
   logo: null, // { file, url } da logo escolhida; url (de objeto) só se passou na checagem
+  // Nova versão de um job concluído: { gen, origem (task_id), nome, avisoArquivo, avisoLogo }. Enquanto existe, a tela
+  // mostra o rascunho (arquivo e opções do formulário), não o job aberto, mesmo sem arquivo.
+  rascunho: null,
+  rascunhoGen: 0, // descarta cargas de um rascunho superado
 };
+
+/** O centro mostra o job aberto (e não o que está sendo editado para o próximo envio)? */
+const vendoJob = () => !state.file && !state.rascunho && state.selectedTaskId != null;
 
 showCatalogo(CATALOGO_VAZIO);
 
@@ -347,7 +359,8 @@ function etapaAtual() {
 /** Barra superior e barra de status: o arquivo escolhido tem prioridade; senão, o job aberto (como no mapa). */
 function showDocumento() {
   const file = state.file;
-  const job = file ? null : state.job;
+  const job = vendoJob() ? state.job : null;
+  ui.novaVersao.hidden = state.job?.status !== "completed";
   const selo = seloDocumento({ estado: etapaAtual().estado, status: job?.status ?? null });
   renderDocumento(document, {
     titulo: pranchaTitle(job ? job.prancha?.projeto : PRANCHA_INPUTS.projeto.value),
@@ -378,9 +391,20 @@ function showEnvio() {
   ui.paginaTexto.textContent = `${formato.nome}, ${formato.medida}`;
   ui.elementosTexto.textContent = `Norte, escala e dados do imóvel${layout.quadros.tabela ? "; tabela de vértices" : ". Vértices só no memorial"}`;
   // A folha segue o que está na tela: o job aberto usa o layout dele; sem job, o escolhido em Modelos.
-  const job = !state.file && state.selectedTaskId != null;
-  renderFormato(document, job ? layoutDe(state.job?.prancha?.legenda) : layout);
+  renderFormato(document, vendoJob() ? layoutDe(state.job?.prancha?.legenda) : layout);
+  renderRascunho(layout);
   showDocumento();
+}
+
+/** Faixa do rascunho: de qual arquivo é a nova versão, o modelo escolhido agora e o aviso, se houver. */
+function renderRascunho(layout) {
+  const rascunho = state.rascunho;
+  ui.rascunho.hidden = !rascunho;
+  ui.rascunhoOrigem.textContent = rascunho ? `Nova versão de ${rascunho.nome}` : "";
+  ui.rascunhoModelo.textContent = rascunho ? layout.nome : "";
+  const aviso = rascunho ? [rascunho.avisoArquivo, rascunho.avisoLogo].filter(Boolean).join(" ") : "";
+  ui.rascunhoAviso.textContent = aviso;
+  ui.rascunhoAviso.hidden = !aviso;
 }
 
 /** Arquivo selecionado tem prioridade; senão, o job selecionado; senão, o convite. */
@@ -405,6 +429,12 @@ function showPreview() {
     return renderPreview(ui.app, { message: drawOrNotice(ready, `${file.name}: polígono pronto para processar.`) });
   }
 
+  if (state.rascunho) {
+    // Rascunho ainda sem arquivo (carregando ou original indisponível): as opções dele, sem polígono.
+    showPrancha({ ...pranchaValues(), logo: state.logo?.url ?? null }, false);
+    mapView.clear();
+    return renderPreview(ui.app, { message: "Rascunho de nova versão: escolha o GeoJSON para ver o polígono." });
+  }
   const taskId = state.selectedTaskId;
   showPrancha(jobPrancha(state.job?.prancha), taskId != null);
   if (taskId == null) {
@@ -560,6 +590,72 @@ ui.pranchaEstilos.addEventListener("change", (event) => {
 ui.pranchaLogo.addEventListener("change", () => setLogo(ui.pranchaLogo.files[0] ?? null));
 ui.pranchaLogoRemove.addEventListener("click", () => setLogo(null));
 ui.pranchaReset.addEventListener("click", resetPrancha);
+
+/** Opções salvas de um job (prancha pública, nula = padrão) nos controles; a logo vem à parte. */
+function aplicarPrancha(prancha) {
+  const p = { ...PRANCHA_PADRAO };
+  for (const campo of Object.keys(p)) if (prancha?.[campo] != null) p[campo] = prancha[campo];
+  PRANCHA_INPUTS.projeto.value = p.projeto;
+  PRANCHA_INPUTS.responsavel.value = p.responsavel;
+  PRANCHA_INPUTS.cor_contorno.value = p.cor_contorno.toLowerCase();
+  PRANCHA_INPUTS.cor_preenchimento.value = p.cor_preenchimento.toLowerCase();
+  for (const radio of LAYOUT_RADIOS) radio.checked = radio.value === p.legenda;
+  for (const radio of ui.pranchaEstilos.querySelectorAll('input[name="prancha-estilo"]')) radio.checked = radio.value === p.estilo;
+  // O controle anda de 1 em 1 %: um alfa salvo pela API com mais casas é arredondado no rascunho.
+  ui.pranchaAlfa.value = String(Math.round(p.alfa_preenchimento * 100));
+}
+
+const ORIGINAL_INDISPONIVEL =
+  "O GeoJSON original deste processamento não está mais disponível. As opções da prancha foram mantidas: escolha o arquivo de novo para processar.";
+
+/**
+ * Nova versão do job concluído aberto: um rascunho com o mesmo GeoJSON (pela rota autorizada do
+ * próprio job, bytes intactos) e as opções salvas. Processar cria outro job; o de origem não muda.
+ */
+async function criarNovaVersao() {
+  const job = state.job;
+  if (job?.status !== "completed") return;
+  const session = state.session;
+  const gen = ++state.rascunhoGen;
+  const prancha = jobPrancha(job.prancha);
+  const nome = job.input_filename || "entrada.geojson";
+  state.rascunho = { gen, origem: job.task_id, nome, avisoArquivo: "", avisoLogo: "" };
+  ui.input.value = "";
+  state.file = null; // setFile abaixo, já com o rascunho, refaz a tela uma vez só
+  aplicarPrancha(prancha);
+  setLogo(null);
+  setFile(null);
+  shell.mostrarCentro();
+
+  const [entrada, logo] = await Promise.allSettled([
+    api.getInputArquivo(job.task_id),
+    prancha?.logo ? api.getLogo(job.task_id) : Promise.resolve(null),
+  ]);
+  if (session !== state.session || state.rascunho?.gen !== gen) return; // saiu ou outro rascunho começou
+  if (logo.status === "fulfilled" && logo.value) setLogo(new File([logo.value], "logo.png", { type: "image/png" }));
+  else if (logo.status === "rejected") state.rascunho.avisoLogo = "A logo do processamento anterior não está disponível; a nova versão sai sem logo.";
+  if (state.file) {
+    // Escolheu outro arquivo enquanto carregava: ele vale.
+  } else if (entrada.status === "fulfilled") {
+    setFile(new File([entrada.value], nome, { type: "application/geo+json" }));
+  } else {
+    state.rascunho.avisoArquivo = entrada.reason?.status === 404
+      ? ORIGINAL_INDISPONIVEL
+      : `Não foi possível carregar o GeoJSON original (${entrada.reason?.message ?? "erro"}). Escolha o arquivo de novo para processar.`;
+  }
+  showPreview();
+}
+
+function descartarRascunho() {
+  state.rascunho = null;
+  state.rascunhoGen += 1;
+  resetPrancha();
+  ui.input.value = "";
+  setFile(null);
+}
+
+ui.novaVersao.addEventListener("click", criarNovaVersao);
+$("rascunho-descartar").addEventListener("click", descartarRascunho);
 $("prancha-logo").addEventListener("error", (event) => {
   event.target.hidden = true; // logo indisponível: o cabeçalho segue sem ela
 });
@@ -568,6 +664,7 @@ $("prancha-logo").addEventListener("error", (event) => {
 
 function setFile(file) {
   state.file = file ?? null;
+  if (state.file && state.rascunho) state.rascunho.avisoArquivo = ""; // o arquivo que faltava foi escolhido
   renderUploadFile(ui.file, state.file);
   const check = validateUpload(state.file);
   if (state.file && !check.ok) renderMessage(ui.message, check.message, "error");
@@ -616,6 +713,8 @@ async function submit() {
   try {
     const queued = await api.enqueue(file, { fields, logo });
     if (session !== state.session) return; // saiu durante o envio: nada disso é do usuário atual
+    state.rascunho = null; // a nova versão virou um job; o de origem segue no histórico
+    state.rascunhoGen += 1;
     const sent = before ?? previewOf();
     if (sent?.ok) state.shapes.set(queued.task_id, { name: file.name, geometry: sent.geometry, bounds: sent.bounds });
     state.sending = false;
@@ -715,6 +814,8 @@ function signOut(message = "", kind = "error") {
   state.inputs.clear();
   state.metrics.clear();
   state.preview = null;
+  state.rascunho = null;
+  state.rascunhoGen += 1;
 
   resetPrancha(); // personalização não passa para o próximo usuário
   shell.reset();
