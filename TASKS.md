@@ -30,6 +30,8 @@ Legenda: `[ ]` pendente · `[x]` verificado no repositório · `[?]` precisa de 
 
 ## Próxima prioridade — experiência
 
+- [ ] Rodar de novo a suíte E2E completa (`cd tests-web`, `npm run test:e2e`). Na última rodada (2026-12-08), 230 passaram, 10 foram pulados, 2 falharam e 16 não rodaram. A falha era uma corrida no teste "moldura escolhida na tela sai no mapa.pdf" de `prancha.spec.mjs`, já corrigida, mas ainda não reexecutada.
+- [ ] Ajustar os layouts da prancha conforme a revisão do cliente (mudanças ainda a definir).
 - [ ] Melhorar acessibilidade e UX pendentes sem alterar o contrato de jobs.
 - [ ] Confirmar o provedor de tiles para uso comercial antes de ativar satélite ou abrir tráfego de produção.
 - [ ] Refinar estados de erro e recuperação de jobs presos.
