@@ -11,10 +11,9 @@ Legenda: `[ ]` pendente · `[x]` verificado no repositório · `[?]` precisa de 
 - [x] Redis + Celery com uma sessão QGIS por processo.
 - [x] PostgreSQL para usuários, sessões e jobs.
 - [x] Upload, histórico, polling, downloads e mapa Leaflet local.
-- [x] Personalização opcional da prancha com cores, logo e três layouts.
+- [x] Personalização opcional da prancha com cores, logo e oito layouts; cinco são molduras próprias, com A4 retrato e escala numérica (2026-12-08: PDFs reais inspecionados).
 - [x] Catálogo de camadas servido por `GET /camadas`, estilos do polígono (Padrão, Técnico, Preto e branco) e opacidade do preenchimento iguais na pré-visualização e no `mapa.pdf` (verificação final em 2026-10-01: suítes completas verdes, PDFs reais inspecionados, geração em container sem rede).
-- [x] Tela principal reorganizada para o fluxo de cliente: arquivo e configuração à esquerda, mapa e resultado à direita, histórico compacto abaixo; desktop e mobile verificados pelo Playwright.
-- [x] Botão Processar mantido alcançável com a prancha aberta, removendo o sticky da coluna de fluxo e cobrindo o comportamento com E2E.
+- [x] Redesign da interface como editor (2026-12-08): barra superior, navegação recolhível, painéis Projeto/Modelos/Histórico/Ajuda, folha central, propriedades em abas e barra de status, sem mudar API, worker ou PDFs. Substitui a composição anterior da tela; unitários e E2E adaptados e ampliados (`tests-web/e2e/interface.spec.mjs`).
 - [x] Varredura final de UX da tela principal (2026-10-01): amostra da legenda segue o estilo do polígono, alvos de 44 px em tablet e celular, histórico mobile sem links no cartão e falha sem código interno; cobertos por unitário e E2E.
 - [x] Testes unitários, worker, API e Playwright versionados.
 - [x] Proteções de autenticação, autorização, CSRF, limites e arquivos.

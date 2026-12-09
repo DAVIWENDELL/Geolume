@@ -29,7 +29,9 @@ FastAPI/Celery ◄────────────── Redis
 - `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas e arquivos estáticos.
 - `worker/web/`: HTML/CSS/JavaScript sem etapa de build.
 - `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização e personalização da prancha.
-- `worker/web/vendor/leaflet/`: Leaflet 1.9.4 local.
+- `worker/web/js/shell.js`: moldura do editor (painéis, abas, menus, avisos), sem conhecer API nem jobs.
+- `worker/web/tokens.css`: tokens visuais; `styles.css` os consome.
+- `worker/web/vendor/`: Leaflet 1.9.4, fonte Inter 5.3.1 e ícones Lucide 1.89.0, todos locais.
 
 A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` é público; a documentação OpenAPI pública está desativada.
 
@@ -40,7 +42,8 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 - `geolume_worker/processing.py`: processamento e resumo da parcela.
 - `geolume_worker/qgis_session.py`: inicialização/finalização controlada do QGIS.
 - `geolume_worker/job.py`: contrato do job, métricas e artefatos.
-- `geolume_worker/layout.py`: mapa A4 paisagem.
+- `geolume_worker/layout.py`: mapa A4 (paisagem ou retrato).
+- `geolume_worker/molduras.py`: medidas das molduras, espelhadas em `web/js/prancha.js` e conferidas por `tests/fixtures/molduras.json`.
 - `geolume_worker/memorial.py`: memorial A4 retrato paginado.
 - `geolume_worker/prancha.py`: validação de opções/logo e personalização da prancha.
 - `geolume_worker/camadas.py`: catálogo de camadas e estilos.
@@ -69,7 +72,7 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 
 ## Contratos de saída
 
-`resultado.json` inclui versão do esquema, identificação da entrada/job, propriedades, EPSG de saída, área, perímetro, vértices e métricas. O mapa é A4 paisagem; o memorial é A4 retrato, pode ser paginado e contém rodapé indicando que é preliminar.
+`resultado.json` inclui versão do esquema, identificação da entrada/job, propriedades, EPSG de saída, área, perímetro, vértices e métricas. O mapa é A4 paisagem, ou retrato no layout `retrato`; o memorial é A4 retrato, pode ser paginado e contém rodapé indicando que é preliminar.
 
 ## Segurança relevante
 

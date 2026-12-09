@@ -16,6 +16,8 @@
 - 2026-10-01 — Jobs antigos sem `estilo`/`alfa_preenchimento` valem `padrao`/0.35, sem migração de banco.
 - 2026-10-01 — O frontend não tem mais lista local de mapas-base nem fallback de catálogo: sem catálogo válido, `withBase` não troca o mapa-base e a legenda mostra "Mapa-base: nenhum". O polígono muda só por `mapView.setStyle` (prancha completa). Não reintroduzir lista fixa no navegador.
 - 2026-10-03 — Estratégia financeira e de produto: finalizar primeiro um MVP demonstrável sem criar custos de APIs pagas, usando dados fictícios, GeoJSON, QGIS headless e pré-visualização controlada. APIs de satélite/mapas comerciais, formatos adicionais, cobrança, revisão paga e editor completo ficam para depois de obter apoio, parceria ou financiamento. Motivo: o cliente não pode financiar o desenvolvimento neste momento; o sistema inicial será demonstrado a possíveis apoiadores como prova da ideia.
+- 2026-12-08 — A interface passou a ser um editor (navegação, painel, folha, propriedades), ainda em HTML/CSS/JS puro. Motivo: pedido do cliente, com imagem de referência. O nome é só "GeoLume". Elementos da referência sem suporte no sistema (desfazer, formatos além do A4, pastas, tema escuro) ficaram de fora em vez de virar botões sem função. Lista em `DESIGN.md`.
+- 2026-12-08 — Modelos de prancha são molduras próprias, sem mapas de terceiros. Motivo: o cliente quer evitar plágio e quer que cada modelo possa ser escolhido e saia no PDF. Os valores novos (`quadros`, `largo`, `aberto`, `retrato`, `moderno`) entram no campo `legenda` que já existia, sem migração de banco; os três layouts originais não mudaram. Alternativa rejeitada: mostrar mapas prontos como referência.
 
 ## Fatos verificados no repositório
 
