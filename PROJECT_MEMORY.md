@@ -19,6 +19,9 @@
 - 2026-12-08 — A interface passou a ser um editor (navegação, painel, folha, propriedades), ainda em HTML/CSS/JS puro. Motivo: pedido do cliente, com imagem de referência. O nome é só "GeoLume". Elementos da referência sem suporte no sistema (desfazer, formatos além do A4, pastas, tema escuro) ficaram de fora em vez de virar botões sem função. Lista em `DESIGN.md`.
 - 2026-12-08 — Modelos de prancha são molduras próprias, sem mapas de terceiros. Motivo: o cliente quer evitar plágio e quer que cada modelo possa ser escolhido e saia no PDF. Os valores novos (`quadros`, `largo`, `aberto`, `retrato`, `moderno`) entram no campo `legenda` que já existia, sem migração de banco; os três layouts originais não mudaram. Alternativa rejeitada: mostrar mapas prontos como referência.
 
+- 2026-12-09 — "Criar nova versão" é feito só no navegador: o GeoJSON vem de `GET /jobs/{id}/input` (rota autorizada, bytes intactos), a logo de `GET /jobs/{id}/logo` e o envio é o `POST /jobs/async` de sempre. Motivo: nenhum contrato de API novo e o job de origem fica intocado. Alternativa rejeitada: rota de servidor que reprocessasse o arquivo guardado. Limite conhecido: o controle de opacidade anda de 1 %, então um alfa salvo pela API com mais casas é arredondado no rascunho.
+- 2026-12-09 — A folha central virou prévia esquemática do modelo, com as medidas de `LAYOUTS`. O PDF do QGIS continua sendo o resultado final. Troca aceita: no desktop o mapa encolhe com a proporção da folha (cerca de 125 px em 1024×768 com painéis e Resultado abertos); o mínimo de 200 px do mapa passou a valer só onde a página rola (abaixo de 1024 px), e no desktop o teste exige 120 px e a proporção do modelo.
+
 ## Fatos verificados no repositório
 
 - A interface é HTML/CSS/JavaScript puro servido pelo FastAPI.

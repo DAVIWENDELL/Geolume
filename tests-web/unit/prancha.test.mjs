@@ -367,3 +367,41 @@ test("layoutDe, formatoTexto e legendaTexto", () => {
   assert.deepEqual(["nenhuma", "lateral", "inferior", "moderno"].map((v) => legendaTexto(layoutDe(v))),
     ["Sem legenda", "Na coluna direita", "Abaixo do mapa", "Em quadro próprio"]);
 });
+
+// ---- Prévia esquemática da folha: as mesmas medidas das miniaturas, em % do corpo ----
+
+import { paginaEsquema, QUADRO_TITULOS } from "../../worker/web/js/prancha.js";
+
+test("paginaEsquema: Mapa alto em pé, caixas em % do corpo (y de 24 mm até a margem de 5 mm)", () => {
+  const e = paginaEsquema(layoutDe("retrato"));
+  // Corpo de 210 × 268 mm; mapa [8, 25, 194, 170].
+  assert.equal(e.proporcao, 210 / 268);
+  assert.equal(e.fracaoMapa, 170 / 268);
+  assert.deepEqual(e.mapa, { left: 3.81, top: 0.37, width: 92.38, height: 63.43 });
+  assert.deepEqual(e.quadros.map((q) => q.nome), ["imovel", "tecnico", "legenda", "orientacao", "tabela"]);
+  assert.equal(e.quadros.find((q) => q.nome === "tabela").titulo, "Tabela de vértices");
+  assert.equal(e.moderna, false);
+});
+
+test("paginaEsquema: Mapa aberto sem quadro de tabela; Moderno com faixa; originais soltos", () => {
+  assert.equal(paginaEsquema(layoutDe("aberto")).quadros.some((q) => q.nome === "tabela"), false);
+  assert.equal(paginaEsquema(layoutDe("moderno")).moderna, true);
+  assert.equal(paginaEsquema(layoutDe("nenhuma")).solto, true);
+  assert.equal(paginaEsquema(layoutDe("nenhuma")).quadros.some((q) => q.nome === "legenda"), false);
+  assert.equal(paginaEsquema(layoutDe("lateral")).quadros.some((q) => q.nome === "legenda"), true);
+});
+
+test("paginaEsquema: em todos os modelos, tudo cabe no corpo e nada se sobrepõe ao mapa", () => {
+  const sobrepoe = (a, b) => a.left < b.left + b.width - 0.01 && b.left < a.left + a.width - 0.01 &&
+    a.top < b.top + b.height - 0.01 && b.top < a.top + a.height - 0.01;
+  for (const layout of LAYOUTS) {
+    const e = paginaEsquema(layout);
+    for (const { nome, titulo, caixa } of [{ nome: "mapa", titulo: "-", caixa: e.mapa }, ...e.quadros]) {
+      assert.ok(caixa.left >= 0 && caixa.top >= 0, `${layout.valor}/${nome}`);
+      assert.ok(caixa.left + caixa.width <= 100.01 && caixa.top + caixa.height <= 100.01, `${layout.valor}/${nome}`);
+      assert.ok(titulo, `${layout.valor}/${nome}`);
+      if (nome !== "mapa") assert.equal(sobrepoe(caixa, e.mapa), false, `${layout.valor}/${nome}`);
+    }
+  }
+  assert.ok(Object.isFrozen(QUADRO_TITULOS));
+});

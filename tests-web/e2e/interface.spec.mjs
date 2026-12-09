@@ -219,12 +219,16 @@ for (const [width, height] of TAMANHOS) {
         resultadoDentro: r(".detail").bottom <= r(".barra").top + 1 && r(".folha").bottom <= r(".rodape-mapa").top + 1,
         docsLivres: r(".docs").left >= r(".metrics dl").right - 1 || r(".docs").top >= r(".metrics").bottom - 1,
         mapa: r(".map").height,
+        mapaLargura: r(".map").width,
         cortados,
       };
     });
     expect(medidas.rolagem[0]).toBeLessThanOrEqual(0);
     expect(medidas.rolagem[1]).toBeLessThanOrEqual(0);
     expect(medidas).toMatchObject({ emOrdem: true, resultadoDentro: true, docsLivres: true, cortados: [] });
-    expect(medidas.mapa).toBeGreaterThanOrEqual(200);
+    // A folha é a prévia do modelo (Padrão: mapa de 200 × 125 mm): o mapa guarda essa proporção e, na tela
+    // mais apertada (1024×768, painéis e Resultado abertos), fica com cerca de 125 px. Abaixo de 120 px, falha.
+    expect(medidas.mapa).toBeGreaterThanOrEqual(120);
+    expect(Math.abs(medidas.mapaLargura / medidas.mapa - 200 / 125)).toBeLessThan(0.05);
   });
 }

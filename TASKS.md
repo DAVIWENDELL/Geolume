@@ -30,7 +30,10 @@ Legenda: `[ ]` pendente · `[x]` verificado no repositório · `[?]` precisa de 
 
 ## Próxima prioridade — experiência
 
-- [ ] Rodar de novo a suíte E2E completa (`cd tests-web`, `npm run test:e2e`). Na última rodada (2026-12-08), 230 passaram, 10 foram pulados, 2 falharam e 16 não rodaram. A falha era uma corrida no teste "moldura escolhida na tela sai no mapa.pdf" de `prancha.spec.mjs`, já corrigida, mas ainda não reexecutada.
+- [x] Teste dos modelos (2026-12-09): `prancha.spec.mjs` esperava `POST /jobs`, mas a tela envia `/jobs/async`. Agora cobre os oito modelos pelo task_id da resposta 202 e confere no `mapa.pdf` a orientação, a tabela de vértices e a posição dos quadros contra `LAYOUTS`.
+- [x] Nova versão de um job concluído pelo Histórico (2026-12-09), com o caso de GeoJSON original indisponível; `versao.spec.mjs` em desktop e celular.
+- [x] Prévia esquemática na folha central (2026-12-09): mapa e quadros do modelo, faixa do Moderno, legibilidade conferida na tela e em PDFs A4 com imóvel alongado e com 240 vértices (`previa.spec.mjs`).
+- [ ] Barra de escala do layout Padrão: com o imóvel de 240 vértices, os números se encostam ("0 100200300400 m") no `mapa.pdf`. Ajuste no worker, fora do escopo da prévia.
 - [ ] Ajustar os layouts da prancha conforme a revisão do cliente (mudanças ainda a definir).
 - [ ] Melhorar acessibilidade e UX pendentes sem alterar o contrato de jobs.
 - [ ] Confirmar o provedor de tiles para uso comercial antes de ativar satélite ou abrir tráfego de produção.

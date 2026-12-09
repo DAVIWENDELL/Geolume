@@ -2,7 +2,7 @@
 import { formatMetrics } from "./geo.js";
 import { camadaAtivavel, grupos, legendItems } from "./layers.js";
 import { fileLinks, formatBytes, isTerminal, mensagemErro, normalizeStatus, statusLabel } from "./model.js";
-import { formatoTexto, layoutDe, pranchaTitle, responsavelLine } from "./prancha.js";
+import { formatoTexto, layoutDe, paginaEsquema, pranchaTitle, responsavelLine } from "./prancha.js";
 
 const STEPS = ["queued", "started", "end"];
 const STEP_INDEX = { queued: 0, started: 1, completed: 2, failed: 2 };
@@ -236,16 +236,38 @@ function miniatura({ pagina: [largura, altura], mapa, quadros, moderna, solto })
   return svg;
 }
 
-/** Folha do centro no formato do layout: orientação, rótulo do tamanho e esquema do estado vazio. */
+/** Folha do centro no formato do layout: orientação, rótulo do tamanho, esquema do estado vazio e o
+ *  corpo da folha (mapa e quadros nas posições do modelo, as mesmas da miniatura). */
 export function renderFormato(doc, layout) {
   const { nome, medida } = formatoTexto(layout);
-  doc.querySelector("[data-folha]").dataset.orientacao = nome === "A4 retrato" ? "retrato" : "paisagem";
+  const folha = doc.querySelector("[data-folha]");
+  folha.dataset.orientacao = nome === "A4 retrato" ? "retrato" : "paisagem";
   doc.querySelector("[data-formato]").textContent = nome;
   doc.querySelector("[data-formato-mm]").textContent = medida;
-  const vazio = doc.querySelector("[data-folha-vazia]");
-  if (vazio.dataset.layout === layout.valor) return;
-  vazio.dataset.layout = layout.valor;
-  vazio.replaceChildren(miniatura(layout));
+  if (folha.dataset.layout === layout.valor) return;
+  folha.dataset.layout = layout.valor;
+  doc.querySelector("[data-folha-vazia]").replaceChildren(miniatura(layout));
+  renderPagina(doc, folha, paginaEsquema(layout));
+}
+
+const posicao = (node, { left, top, width, height }) => {
+  Object.assign(node.style, { left: `${left}%`, top: `${top}%`, width: `${width}%`, height: `${height}%` });
+};
+
+/** Corpo da folha: proporção, mapa no lugar do modelo e um quadro por caixa, com o título do PDF. */
+function renderPagina(doc, folha, esquema) {
+  folha.toggleAttribute("data-moderna", esquema.moderna);
+  folha.toggleAttribute("data-solto", esquema.solto);
+  const corpo = doc.querySelector("[data-pagina-corpo]");
+  corpo.style.setProperty("--proporcao", String(esquema.proporcao));
+  corpo.style.setProperty("--fracao-mapa", String(esquema.fracaoMapa));
+  posicao(doc.querySelector('[data-testid="preview-map"]'), esquema.mapa);
+  doc.querySelector("[data-quadros]").replaceChildren(...esquema.quadros.map(({ nome, titulo, caixa }) => {
+    const quadro = el("div", { class: "quadro", "data-quadro": nome });
+    posicao(quadro, caixa);
+    quadro.append(el("span", { class: "quadro-titulo" }, titulo));
+    return quadro;
+  }));
 }
 
 /** Cartões de layout, uma vez: um rádio por layout, nome como rótulo e descrição acessível. */

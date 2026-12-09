@@ -202,7 +202,14 @@
             <img class="prancha-logo" data-testid="prancha-logo" alt="Logo da empresa" hidden>
             <span class="prancha-mini" data-testid="prancha-miniatura" aria-hidden="true"></span>
           </div>
-          <div class="map" data-testid="preview-map" role="region" aria-label="Mapa da pré-visualização" hidden></div>
+          <!-- Corpo da folha no modelo escolhido: o mapa e os quadros nas posições de LAYOUTS (as das miniaturas),
+               montados por renderFormato. Esquemático: o PDF do QGIS é o resultado final. -->
+          <div class="pagina" data-pagina>
+            <div class="pagina-corpo" data-pagina-corpo>
+              <div class="map" data-testid="preview-map" role="region" aria-label="Mapa da pré-visualização" hidden></div>
+              <div class="quadros" data-quadros aria-hidden="true"></div>
+            </div>
+          </div>
           <div class="map-vazio">
             <span class="folha-vazia" data-folha-vazia></span>
             <p>O polígono aparece aqui assim que você escolher o arquivo.</p>
@@ -212,6 +219,7 @@
 
         <div class="rodape-mapa">
           <div class="map-info" data-testid="map-info" hidden>
+            <p class="previa-nota" data-testid="previa-nota"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#info"></use></svg>Prévia esquemática da folha: posição do mapa e dos quadros neste modelo. O mapa.pdf gerado no processamento é o resultado final.</p>
             <ul class="map-legend" data-testid="map-legend" aria-label="Legenda do mapa"></ul>
             <p class="map-tiles-status" data-testid="map-tiles-status" role="status" aria-live="polite"></p>
           </div>

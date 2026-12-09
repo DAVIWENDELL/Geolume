@@ -46,6 +46,35 @@ export const LAYOUTS = Object.freeze(
   ].map(Object.freeze),
 );
 
+/** Títulos dos quadros como saem no mapa.pdf das molduras. */
+export const QUADRO_TITULOS = Object.freeze({
+  imovel: "Dados do imóvel", tecnico: "Dados técnicos", legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices",
+});
+// Faixa da folha abaixo do cabeçalho (título, responsável e logo ficam acima de y = 24 mm em todos os layouts).
+const CORPO_TOPO = 24;
+const MARGEM_INFERIOR = 5;
+
+/**
+ * Esquema da folha para a prévia central, com as mesmas medidas das miniaturas (LAYOUTS):
+ * o corpo vai de y = 24 mm até a margem de baixo, e cada caixa vira { left, top, width, height } em %.
+ * proporcao: largura/altura do corpo; fracaoMapa: altura do mapa sobre a do corpo.
+ */
+export function paginaEsquema({ pagina: [largura, altura], mapa, quadros, moderna = false, solto = false }) {
+  const alturaCorpo = altura - MARGEM_INFERIOR - CORPO_TOPO;
+  const pct = (v) => Math.round(v * 1e4) / 100;
+  const caixa = ([x, y, w, h]) => ({
+    left: pct(x / largura), top: pct((y - CORPO_TOPO) / alturaCorpo), width: pct(w / largura), height: pct(h / alturaCorpo),
+  });
+  return {
+    proporcao: largura / alturaCorpo,
+    fracaoMapa: mapa[3] / alturaCorpo,
+    mapa: caixa(mapa),
+    quadros: Object.entries(quadros).filter(([, c]) => c).map(([nome, c]) => ({ nome, titulo: QUADRO_TITULOS[nome], caixa: caixa(c) })),
+    moderna,
+    solto,
+  };
+}
+
 /** Layout pelo valor; desconhecido ou ausente (jobs antigos) é o Padrão. */
 export const layoutDe = (valor) => LAYOUTS.find((layout) => layout.valor === valor) ?? LAYOUTS[0];
 /** "A4 retrato" ou "A4 paisagem" e a medida da folha. */

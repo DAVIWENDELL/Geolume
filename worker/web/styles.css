@@ -346,14 +346,31 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 .prancha-logo { flex: none; max-width: 110px; max-height: 40px; object-fit: contain; }
 .prancha-mini { flex: none; width: 56px; height: 40px; }
 
-.map, .map-vazio { flex: 1; min-height: 160px; border: 1px solid var(--texto); }
+.map-vazio { flex: 1; min-height: 160px; border: 1px solid var(--texto); }
+/* Corpo da folha: proporção do modelo (--proporcao); mapa e quadros em % (renderFormato). */
+.pagina { flex: 1; min-height: 0; display: grid; place-items: center; }
+.pagina:has(.map[hidden]) { display: none; }
+.pagina-corpo { position: relative; width: 100%; aspect-ratio: var(--proporcao, 1.64); }
+.pagina-corpo > .map { position: absolute; min-height: 0; border: 1px solid var(--texto); }
+.pagina-corpo > .map .leaflet-control-attribution { font-size: 0.625rem; line-height: 1.4; }
+.quadros { position: absolute; inset: 0; pointer-events: none; }
+.quadro { position: absolute; overflow: hidden; padding: 3px 6px; border: 1px solid var(--texto-suave); background: var(--superficie); }
+.quadro-titulo { display: block; font-size: 0.6875rem; font-weight: 600; line-height: 1.2; color: var(--texto); overflow-wrap: anywhere; }
+[data-solto] .quadro { border: 1px dashed var(--borda-campo); background: transparent; }
+[data-moderna] .quadro { border: 0; background: var(--verde-suave); }
+[data-moderna] .quadro-titulo { color: var(--verde-profundo); }
+/* Moderno: o cabeçalho da folha vira a faixa verde do título, como no PDF. */
+.folha[data-moderna] .prancha-head { padding: 6px 10px; border-radius: 2px; background: var(--verde-profundo); color: #fff; }
+.folha[data-moderna] :is(.prancha-title, .prancha-responsavel, .prancha-legenda) { color: #fff; }
+.previa-nota { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 4px; color: var(--texto-suave); }
+.previa-nota .ico { flex: none; width: 14px; height: 14px; margin-top: 1px; }
 .map { z-index: 0; background: var(--fundo); font: inherit; }
 .map .leaflet-control-attribution { font-size: 0.6875rem; }
 .map .leaflet-bar { border: 0; border-radius: var(--raio-p); box-shadow: var(--sombra); overflow: hidden; }
 .map-vazio { display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; text-align: center; border-color: var(--borda); background: var(--fundo); color: var(--texto-suave); }
 .folha-vazia { width: min(260px, 60%); height: clamp(90px, 24vh, 220px); }
 .map-vazio p { max-width: 34ch; }
-.map:not([hidden]) + .map-vazio { display: none; }
+.pagina:has(.map:not([hidden])) + .map-vazio { display: none; }
 
 .rodape-mapa { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 42px; }
 .map-info { flex: 1; min-width: 0; font-size: var(--t-xs); }
@@ -506,6 +523,8 @@ details[open] > summary > .secao-seta { transform: rotate(180deg); }
   .centro { container-type: size; }
   .folha[data-orientacao="retrato"] { max-height: none; max-width: max(340px, 62cqh); }
   .folha { width: 100%; max-height: calc(100cqw * 210 / 297); max-width: calc(100cqh * 1.8); margin: auto; }
+  .pagina { container-type: size; }
+  .pagina-corpo { width: min(100cqw, calc(100cqh * var(--proporcao, 1.64))); }
   [data-rail-recolhida] .rail { width: 60px; }
   [data-rail-recolhida] .rail-texto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   [data-rail-recolhida] .rail-item { min-height: 44px; }
@@ -554,7 +573,11 @@ details[open] > summary > .secao-seta { transform: rotate(180deg); }
   .painel-corpo, .lado-corpo { overflow: visible; }
   .centro { padding: 12px; }
   .folha { flex: none; }
-  .map, .map-vazio { flex: none; height: clamp(260px, 45vh, 460px); }
+  .map-vazio { flex: none; height: clamp(260px, 45vh, 460px); }
+  /* Tela estreita rola: o corpo cresce na altura até o mapa ter 200 px, sem mudar as posições relativas. */
+  .pagina { flex: none; container-type: inline-size; }
+  /* Altura pela largura (aspect-ratio com min-height alargaria a folha para além da tela). */
+  .pagina-corpo { aspect-ratio: auto; height: max(calc(202px / var(--fracao-mapa, 0.69)), calc(100cqw / var(--proporcao, 1.64))); }
   [data-fechar] { display: none; }
   .link { margin-block: -14px; padding-block: 14px; } /* alvo de toque sem afastar as linhas */
   .cor-campo { padding: 0 8px 0 0; }
