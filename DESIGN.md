@@ -15,7 +15,7 @@
 - Fonte Inter Variable e ícones Lucide copiados em `worker/web/vendor/`, com licença e versão; nenhum recurso visual vem de CDN.
 - Módulos JS separados para API, modelo, mapa, camadas, polling, renderização e prancha. `shell.js` cuida só da estrutura da tela (painéis, abas, menus, avisos).
 - Leaflet 1.9.4 local, com fallback quando os tiles não carregam.
-- Os arquivos da tela saem com `Cache-Control: no-cache` (o navegador confere o ETag a cada uso) e o `index.html` pede `tokens.css`, `styles.css` e `js/app.js` com `?v=AAAAMMDD`. Ao mudar CSS ou JS, atualize essa data: quem já tinha a versão antiga em cache busca a nova na hora.
+- Os arquivos da tela saem com `Cache-Control: no-cache` (o navegador confere o ETag a cada uso) e o `index.html` pede `tokens.css`, `styles.css`, `js/app.js` e, pelo import map, cada módulo de `js/` com `?v=AAAAMMDD[-n]`. Ao mudar CSS ou JS, atualize essa versão em todos os pontos do `index.html` (o teste `cache.spec.mjs` confere que todo módulo está no import map): quem já tinha a versão antiga em cache busca a nova na hora.
 - Estados de autenticação, upload, fila, processamento, conclusão e falha.
 
 ## Marca
