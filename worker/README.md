@@ -167,7 +167,8 @@ Layouts da prancha (mapa.pdf):
   (Quadros à direita), `largo` (Mapa largo), `aberto` (Mapa aberto, sem tabela: os
   vértices ficam só no memorial), `retrato` (Mapa alto, A4 retrato) e `moderno`
   (Moderno, com faixa verde no título). Todas têm legenda e escala numérica,
-  arredondada para cima com dois algarismos. Em coluna estreita a tabela traz só E e N;
+  arredondada para cima com dois algarismos. A barra de escala reduz o número de
+  segmentos quando os números não cabem entre as marcas (mínimo de 1,5 mm entre eles). Em coluna estreita a tabela traz só E e N;
   azimute e distância ficam no memorial.
 - Tabela de vértices: entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
@@ -186,8 +187,12 @@ Memorial paginado (memorial.pdf):
 - Quadro de vértices e descrição continuam na página seguinte quando não cabem:
   todos os vértices, em ordem, sem repetir nem perder; a continuação do quadro
   tem o título "Quadro de vértices (continuação)" e o cabeçalho da tabela. Um
-  título de seção nunca fica sozinho no fim da página. Com 300 vértices são 5
-  páginas.
+  título de seção nunca fica sozinho no fim da página.
+- Descrição perimetral trecho a trecho: começa no V1 com as coordenadas N e E e,
+  para cada vértice, "deste, segue com azimute de … e distância de … m até o
+  vértice Vk, de coordenadas N … m e E … m;", fechando em "até o vértice V1, ponto
+  inicial da descrição deste perímetro.". Azimute e distância são os do quadro.
+  Com 6 vértices cabe em uma página; acima disso continua nas páginas seguintes.
 
 Textos no PDF (mapa e memorial):
 
