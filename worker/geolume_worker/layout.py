@@ -17,11 +17,14 @@ from qgis.core import (
     QgsLayoutItemShape,
     QgsLayoutPoint,
     QgsLayoutSize,
+    QgsNumericFormatContext,
     QgsPathResolver,
     QgsPrintLayout,
     QgsProject,
+    QgsRenderContext,
     QgsSymbolLayerUtils,
     QgsTextFormat,
+    QgsTextRenderer,
     QgsVectorLayer,
 )
 from qgis.PyQt.QtGui import QColor, QFont
@@ -202,15 +205,37 @@ def _barra_de_escala(
         escala.setTextFormat(formato)
         escala.setHeight(2)
     # FitWidth depois do tamanho padrão: mantém a barra legível de lotes de 1 m² a 100 000 ha.
-    escala.setNumberOfSegments(segmentos)
     escala.setNumberOfSegmentsLeft(0)
     escala.setSegmentSizeMode(Qgis.ScaleBarSegmentSizeMode.FitWidth)
-    escala.setMinimumBarWidth(larguras[0])
-    escala.setMaximumBarWidth(larguras[1])
-    escala.update()
+    # Menos segmentos quando os números não cabem entre as marcas (ex.: "0 100200300400 m").
+    for tentativa in range(segmentos, 1, -1):
+        escala.setNumberOfSegments(tentativa)
+        # O QGIS só recalcula o segmento do FitWidth quando as larguras são definidas.
+        escala.setMinimumBarWidth(larguras[0])
+        escala.setMaximumBarWidth(larguras[1])
+        escala.update()
+        if _numeros_da_escala_cabem(escala, tentativa):
+            break
     escala.attemptMove(QgsLayoutPoint(x, y))
     layout.addLayoutItem(escala)
     return escala
+
+
+_FOLGA_ESCALA_MM = 1.5  # espaço em branco mínimo entre dois números vizinhos da barra
+
+
+def _numeros_da_escala_cabem(escala: QgsLayoutItemScaleBar, segmentos: int) -> bool:
+    """Cada número fica centrado na sua marca: o maior deles mais a folga cabe em um segmento."""
+    contexto = QgsRenderContext()
+    contexto.setScaleFactor(1)  # unidades do pintor = mm
+    contexto_numerico = QgsNumericFormatContext()
+    formato = escala.numericFormat()
+    textos = [formato.formatDouble(i * escala.unitsPerSegment(), contexto_numerico) for i in range(segmentos + 1)]
+    maior = max(QgsTextRenderer.textWidth(contexto, escala.textFormat(), [t]) for t in textos)
+    # Mapa em UTM (metros): 1 mm do papel vale escala/1000 metros.
+    metros_por_mm = escala.linkedMap().scale() / 1000
+    segmento_mm = escala.unitsPerSegment() * escala.mapUnitsPerScaleBarUnit() / metros_por_mm
+    return segmento_mm >= maior + _FOLGA_ESCALA_MM
 
 
 def _retangulo(layout: QgsPrintLayout, caixa: Caixa, fundo: str, contorno: str | None) -> None:
