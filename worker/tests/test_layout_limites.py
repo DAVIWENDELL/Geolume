@@ -13,7 +13,7 @@ from qgis.core import QgsLayoutItemLabel
 import pdf_verif
 import poligonos
 from geolume_worker.input_loader import load_input
-from geolume_worker.layout import export_map_pdf, montar_mapa
+from geolume_worker.layout import MARCA_GEOLUME, TEXTO_AUTORIA, export_map_pdf, montar_mapa
 from geolume_worker.processing import process
 
 MARGEM_PT = 5 * pdf_verif.MM
@@ -186,7 +186,7 @@ def _logo(tmp_path):
 
 
 def _itens(layout, tipo):
-    return [item for item in layout.items() if isinstance(item, tipo)]
+    return [item for item in layout.items() if isinstance(item, tipo) and not item.id().startswith("Moldura")]
 
 
 def _uniao(caixas):
@@ -207,11 +207,16 @@ def _grupos(layout, logo):
         "cabecalho": _uniao(_caixa(r) for r in rotulos
                             if "Mapa de Localização" in r.currentText() or r.currentText().startswith("Responsável")),
         "logo": _uniao(_caixa(f) for f in figuras if logo and f.picturePath() == str(logo)),
-        "norte": _uniao(_caixa(f) for f in figuras if not (logo and f.picturePath() == str(logo))),
+        "norte": _uniao(_caixa(f) for f in figuras
+                        if not (logo and f.picturePath() == str(logo)) and f.picturePath() != str(MARCA_GEOLUME)),
+        "autoria": _uniao([_caixa(f) for f in figuras if f.picturePath() == str(MARCA_GEOLUME)]
+                          + [_caixa(r) for r in rotulos if r.currentText() == TEXTO_AUTORIA]),
         "mapa": _uniao(_caixa(m) for m in _itens(layout, QgsLayoutItemMap)),
         "propriedades": com(*PREFIXOS_PROPRIEDADES),
         "resumo": com("SIRGAS"),
+        "coordenadas": com("SRC:"),
         "escala": _uniao(_caixa(e) for e in _itens(layout, QgsLayoutItemScaleBar)),
+        "escala_numerica": com("Escala numérica"),
         "tabela": com("Tabela de vértices", "Vértice ", "Exibidos"),
         "legenda": _uniao([_caixa(r) for r in rotulos if r.currentText() in ("Legenda", "Limite do imóvel")]
                           + [_caixa(s) for s in _itens(layout, QgsLayoutItemShape)]),
@@ -269,7 +274,8 @@ def test_matriz_sem_sobreposicao(qgis_app, tmp_path, indice):
 
     projeto, layout = montar_mapa(summary, prancha=prancha, logo=logo)
     grupos = _grupos(layout, logo)
-    assert {"cabecalho", "norte", "mapa", "propriedades", "resumo", "escala", "tabela"} <= set(grupos)
+    assert {"cabecalho", "norte", "mapa", "propriedades", "resumo", "coordenadas", "escala", "escala_numerica",
+            "tabela"} <= set(grupos)
     assert ("legenda" in grupos) == (legenda != "nenhuma")
     assert ("logo" in grupos) == com_logo
     for nome, (x0, y0, x1, y1) in grupos.items():

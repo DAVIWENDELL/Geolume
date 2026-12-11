@@ -42,6 +42,7 @@ from db import (
     delete_session,
     get_avatar,
     get_avatar_updated_at,
+    falhar_enfileiramento,
     get_job_for,
     get_session_user,
     get_user_by_email,
@@ -51,7 +52,6 @@ from db import (
     set_avatar,
     set_task_id,
     touch_session,
-    update_job,
 )
 from geolume_worker.camadas import catalogo_publico
 from geolume_worker.errors import InvalidInputError
@@ -77,9 +77,10 @@ UPLOAD_LIMITES = {
 
 # Códigos de InvalidInputError: só essas mensagens chegam ao cliente como vieram.
 CODIGOS_DE_VALIDACAO = frozenset({
-    "arquivo_muito_grande", "arquivo_nao_encontrado", "crs_nao_suportado", "excesso_de_vertices",
-    "fora_da_cobertura", "geometria_invalida", "geometria_nao_poligonal", "json_invalido",
-    "multiplas_feicoes", "multiplas_partes", "poligono_com_furos", "sem_feicoes",
+    "arquivo_muito_grande", "arquivo_nao_encontrado", "coordenada_invalida", "crs_nao_suportado",
+    "excesso_de_vertices", "fora_da_cobertura", "geometria_invalida", "geometria_nao_poligonal",
+    "json_invalido", "multiplas_feicoes", "multiplas_partes", "poligono_com_furos", "poligono_muito_pequeno",
+    "sem_feicoes",
     # Prancha (revalidada no worker)
     "alfa_invalido", "cor_invalida", "estilo_invalido", "legenda_invalida", "logo_ausente", "logo_dimensoes",
     "logo_grande", "logo_invalida",
@@ -512,13 +513,18 @@ async def enqueue_job(
     except Exception as exc:
         # Sem banco ou sem fila: nada de arquivo órfão nem job "na fila" que nunca roda.
         logger.exception("job %s não foi enfileirado", job_id)
-        entrada.unlink(missing_ok=True)
-        destino_logo.unlink(missing_ok=True)
+        limpar = True
         if registrado:
             try:
-                update_job(job_id, "failed", erro="Falha ao enfileirar o job.")
+                if not falhar_enfileiramento(job_id, "Falha ao enfileirar o job."):
+                    # A mensagem saiu e o Celery já decidiu o job: o estado e os uploads são dele.
+                    logger.warning("job %s não estava em queued; falha ao enfileirar não gravada", job_id)
+                    limpar = False
             except Exception:
                 logger.exception("job %s ficou sem marcar a falha", job_id)
+        if limpar:
+            entrada.unlink(missing_ok=True)
+            destino_logo.unlink(missing_ok=True)
         raise HTTPException(status_code=503, detail="Não foi possível enfileirar o job. Tente novamente.") from exc
     return {"status": "queued", "job_id": job_id, "task_id": task.id}
 
@@ -609,25 +615,28 @@ def job_logo(task_id: str, user: dict = Depends(current_user)) -> StreamingRespo
     )
 
 
-def _safe_input_path(raw: object) -> Path | None:
-    """Caminho do banco só vale se, resolvido (links incluídos), for um .geojson direto em inputs/."""
-    if not isinstance(raw, str) or not raw:
+def _safe_input_path(raw: object, job_id: object) -> Path | None:
+    """Caminho do banco só vale se for o upload do próprio job: `{job_id}-{nome}.geojson` direto em
+    inputs/, sem link no nome e com o caminho resolvido igual ao esperado (input_path cruzado não serve)."""
+    if not isinstance(raw, str) or not raw or not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+        return None
+    nome = Path(raw).name
+    if not nome.startswith(f"{job_id}-") or not nome.lower().endswith(".geojson"):
         return None
     try:
-        base = INPUTS_DIR.resolve(strict=True)
-        caminho = Path(raw).resolve(strict=True)
+        caminho = INPUTS_DIR.resolve(strict=True) / nome
+        if caminho.is_symlink() or Path(raw).resolve(strict=True) != caminho:
+            return None
     except (OSError, RuntimeError):
         return None
-    if caminho.parent != base or caminho.suffix.lower() != ".geojson" or not caminho.is_file():
-        return None
-    return caminho
+    return caminho if caminho.is_file() else None
 
 
 @app.get("/jobs/{task_id}/input")
 def job_input(task_id: str, user: dict = Depends(current_user)) -> StreamingResponse:
     registro = _job_or_404(task_id, user)
     indisponivel = HTTPException(status_code=404, detail="Arquivo original não disponível")
-    caminho = _safe_input_path(registro.get("input_path"))
+    caminho = _safe_input_path(registro.get("input_path"), registro.get("id"))
     if caminho is None:
         raise indisponivel
     arquivo = _open_validated(caminho)
