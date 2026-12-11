@@ -1,0 +1,71 @@
+/* GeoLume · tokens de design. Toda cor, medida e sombra da tela sai daqui; styles.css só usa var(--…). */
+
+@font-face {
+  font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/vendor/inter/inter-latin-ext-wght-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url("/vendor/inter/inter-latin-wght-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* Marca */
+  --verde-profundo: #093d30;
+  --verde-floresta: #103f32;
+  --verde: #16784f;
+  --verde-hover: #11623f;
+  --verde-suave: #e3f1e8;
+  --verde-tenue: #f1f8f4;
+  --dourado: #c99a55;
+
+  /* Superfícies e texto */
+  --fundo: #f5f7f6;
+  --bancada: #ebefed; /* área em volta da folha */
+  --superficie: #ffffff;
+  --borda: #e1e6e3;
+  --borda-campo: #c9d2cd;
+  --texto: #17241f;
+  --texto-suave: #5c6c65; /* #64746D escurecido: 4,5:1 também sobre --bancada */
+
+  /* Estados: sempre com texto ou ícone, nunca só a cor */
+  --info: #1f6b8c;
+  --info-fundo: #e5f1f7;
+  --alerta: #8a5410;
+  --alerta-fundo: #fbf2e3;
+  --erro: #b3261e;
+  --erro-fundo: #fbeceb;
+
+  /* Tipografia */
+  --sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "Liberation Mono", monospace;
+  --t-xs: 0.75rem;
+  --t-sm: 0.8125rem;
+  --t-md: 0.875rem;
+  --t-lg: 1rem;
+  --t-xl: 1.375rem;
+
+  /* Medidas */
+  --raio-p: 6px;
+  --raio: 8px;
+  --raio-g: 12px;
+  --controle: 36px; /* 44px abaixo de 1024 px (toque) */
+  --topo: 64px;
+  --barra: 32px;
+  --rail: 92px;
+  --lado-e: 292px;
+  --lado-d: 328px;
+
+  /* Elevação e movimento */
+  --sombra-p: 0 1px 2px rgb(9 61 48 / 0.06);
+  --sombra: 0 1px 2px rgb(9 61 48 / 0.06), 0 4px 14px rgb(9 61 48 / 0.06);
+  --sombra-g: 0 12px 32px rgb(9 61 48 / 0.18);
+  --transicao: 140ms ease;
+}
+
+@media (min-width: 1680px) { :root { --lado-e: 328px; --lado-d: 368px; } }
+@media (max-width: 1365px) { :root { --rail: 80px; --lado-e: 264px; --lado-d: 304px; } }
+@media (max-width: 1279px) { :root { --lado-e: 240px; --lado-d: 272px; } }
+@media (max-width: 1023px) { :root { --controle: 44px; } }

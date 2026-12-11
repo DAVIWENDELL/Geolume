@@ -12,6 +12,7 @@ import {
   etapaArquivo,
   motivoProcessar,
   mensagemErro,
+  seloDocumento,
   historicoVisivel,
   HISTORICO_RESUMIDO,
 } from "../../worker/web/js/model.js";
@@ -187,6 +188,15 @@ test("mensagemErro tira o código interno do motivo e mantém o texto para quem 
   assert.equal(mensagemErro(undefined), "");
 });
 
+test("seloDocumento: o arquivo escolhido tem prioridade sobre o job aberto", () => {
+  assert.deepEqual(seloDocumento(), { tom: "neutro", texto: "Nenhum arquivo" });
+  assert.deepEqual(seloDocumento({ estado: "valido", status: "failed" }), { tom: "ok", texto: "GeoJSON válido" });
+  assert.equal(seloDocumento({ estado: "invalido" }).tom, "erro");
+  assert.equal(seloDocumento({ estado: "alerta" }).tom, "alerta");
+  for (const [status, tom, texto] of [
+    ["queued", "ativo", "Na fila"], ["started", "ativo", "Em execução"], ["completed", "ok", "Concluído"], ["failed", "erro", "Falhou"],
+  ]) assert.deepEqual(seloDocumento({ status }), { tom, texto });
+  assert.equal(seloDocumento({ status: "desconhecido" }).tom, "neutro");
 // Textos exatos que a API grava para poligono_muito_pequeno (worker/geolume_worker/processing.py).
 const PEQUENO = "O polígono é pequeno demais: após arredondar as coordenadas para milímetros, ";
 

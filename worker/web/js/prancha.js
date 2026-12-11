@@ -5,14 +5,87 @@ export const TEXTO_MAX = 100;
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 const TITULO_PADRAO = "GeoLume — Mapa de Localização";
 const LOGO_TIPOS = ["image/png", "image/jpeg"];
-// Layouts prontos da prancha, na ordem dos cartões; valores = LEGENDAS de prancha.py.
+// Layouts da prancha, na ordem dos cartões; valores = LEGENDAS de prancha.py (o campo do envio se chama "legenda").
+// Medidas em mm [x, y, largura, altura], para as miniaturas. As molduras novas repetem molduras.py, conferidas por
+// worker/tests/fixtures/molduras.json; as dos três layouts originais (solto: sem contorno nos quadros) são aproximadas.
+const ORIGINAL = {
+  pagina: [297, 210], mapa: [10, 25, 200, 125], moderna: false, solto: true,
+  quadros: { imovel: [218, 66, 69, 46], tecnico: [218, 118, 69, 26], orientacao: [218, 25, 69, 32], tabela: [10, 153, 102, 52] },
+};
+const original = (legenda) => ({ ...ORIGINAL, quadros: { ...ORIGINAL.quadros, legenda } });
 export const LAYOUTS = Object.freeze(
   [
-    { valor: "nenhuma", nome: "Padrão", descricao: "Mapa, dados do imóvel, norte, escala e tabela de vértices." },
-    { valor: "lateral", nome: "Legenda lateral", descricao: "Legenda na coluna direita, abaixo da escala." },
-    { valor: "inferior", nome: "Legenda inferior", descricao: "Legenda abaixo do mapa, ao lado da tabela." },
+    { valor: "nenhuma", nome: "Padrão", descricao: "Mapa, dados do imóvel, norte, escala e tabela de vértices.", ...original(null) },
+    { valor: "lateral", nome: "Legenda lateral", descricao: "Legenda na coluna direita, abaixo da escala.", ...original([218, 170, 69, 20]) },
+    { valor: "inferior", nome: "Legenda inferior", descricao: "Legenda abaixo do mapa, ao lado da tabela.", ...original([118, 153, 60, 20]) },
+    {
+      valor: "quadros", nome: "Quadros à direita", descricao: "Mapa grande e cinco quadros em coluna.",
+      pagina: [297, 210], mapa: [8, 25, 205, 177], moderna: false,
+      quadros: { imovel: [217, 25, 72, 40], tecnico: [217, 68, 72, 28], legenda: [217, 99, 72, 18], orientacao: [217, 120, 72, 30], tabela: [217, 153, 72, 49] },
+    },
+    {
+      valor: "largo", nome: "Mapa largo", descricao: "Mapa de ponta a ponta e quadros embaixo.",
+      pagina: [297, 210], mapa: [8, 25, 281, 118], moderna: false,
+      quadros: { imovel: [8, 146, 58, 56], tecnico: [69, 146, 58, 33], legenda: [69, 182, 58, 20], orientacao: [130, 146, 48, 56], tabela: [181, 146, 108, 56] },
+    },
+    {
+      valor: "aberto", nome: "Mapa aberto", descricao: "Mais espaço para o mapa; os vértices ficam só no memorial.",
+      pagina: [297, 210], mapa: [8, 25, 281, 139], moderna: false,
+      quadros: { imovel: [8, 167, 86, 35], tecnico: [97, 167, 68, 35], legenda: [168, 167, 46, 35], orientacao: [217, 167, 72, 35], tabela: null },
+    },
+    {
+      valor: "retrato", nome: "Mapa alto", descricao: "Folha em pé, com o mapa em cima e os quadros embaixo.",
+      pagina: [210, 297], mapa: [8, 25, 194, 170], moderna: false,
+      quadros: { imovel: [8, 198, 64, 40], tecnico: [75, 198, 60, 40], legenda: [138, 241, 64, 48], orientacao: [138, 198, 64, 40], tabela: [8, 241, 127, 48] },
+    },
+    {
+      valor: "moderno", nome: "Moderno", descricao: "Faixa verde no título e quadros coloridos à esquerda.",
+      pagina: [297, 210], mapa: [84, 28, 205, 174], moderna: true,
+      quadros: { imovel: [8, 28, 72, 40], tecnico: [8, 71, 72, 28], legenda: [8, 102, 72, 18], orientacao: [8, 123, 72, 30], tabela: [8, 156, 72, 46] },
+    },
   ].map(Object.freeze),
 );
+
+/** Títulos dos quadros como saem no mapa.pdf das molduras. */
+export const QUADRO_TITULOS = Object.freeze({
+  imovel: "Dados do imóvel", tecnico: "Dados técnicos", legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices",
+});
+// Faixa da folha abaixo do cabeçalho (título, responsável e logo ficam acima de y = 24 mm em todos os layouts).
+const CORPO_TOPO = 24;
+const MARGEM_INFERIOR = 5;
+
+/**
+ * Esquema da folha para a prévia central, com as mesmas medidas das miniaturas (LAYOUTS):
+ * o corpo vai de y = 24 mm até a margem de baixo, e cada caixa vira { left, top, width, height } em %.
+ * proporcao: largura/altura do corpo; fracaoMapa: altura do mapa sobre a do corpo.
+ */
+export function paginaEsquema({ pagina: [largura, altura], mapa, quadros, moderna = false, solto = false }) {
+  const alturaCorpo = altura - MARGEM_INFERIOR - CORPO_TOPO;
+  const pct = (v) => Math.round(v * 1e4) / 100;
+  const caixa = ([x, y, w, h]) => ({
+    left: pct(x / largura), top: pct((y - CORPO_TOPO) / alturaCorpo), width: pct(w / largura), height: pct(h / alturaCorpo),
+  });
+  return {
+    proporcao: largura / alturaCorpo,
+    fracaoMapa: mapa[3] / alturaCorpo,
+    mapa: caixa(mapa),
+    quadros: Object.entries(quadros).filter(([, c]) => c).map(([nome, c]) => ({ nome, titulo: QUADRO_TITULOS[nome], caixa: caixa(c) })),
+    moderna,
+    solto,
+  };
+}
+
+/** Layout pelo valor; desconhecido ou ausente (jobs antigos) é o Padrão. */
+export const layoutDe = (valor) => LAYOUTS.find((layout) => layout.valor === valor) ?? LAYOUTS[0];
+/** "A4 retrato" ou "A4 paisagem" e a medida da folha. */
+export function formatoTexto({ pagina: [largura, altura] }) {
+  return { nome: largura < altura ? "A4 retrato" : "A4 paisagem", medida: `${largura} × ${altura} mm` };
+}
+/** Onde a legenda sai no PDF, em texto. */
+export function legendaTexto({ valor, quadros }) {
+  if (!quadros.legenda) return "Sem legenda";
+  return { lateral: "Na coluna direita", inferior: "Abaixo do mapa" }[valor] ?? "Em quadro próprio";
+}
 const LEGENDAS = LAYOUTS.map((layout) => layout.valor);
 const COR = /^#[0-9A-Fa-f]{6}$/;
 // Controles (categoria Cc) e controles bidirecionais, recusados também no servidor.
@@ -169,6 +242,14 @@ export function polygonColors(prancha) {
   };
 }
 
+/** Espessura do contorno do estilo escolhido; sem catálogo, só a da tela (estilo padrão). */
+export function espessuraTexto(id, estilos = []) {
+  const estilo = estiloDoCatalogo(id, estilos) ?? estiloDoCatalogo(PRANCHA_PADRAO.estilo, estilos);
+  const mm = estilo?.espessura_mm;
+  if (Number.isFinite(mm) && mm > 0) return `${String(mm).replace(".", ",")} mm no PDF`;
+  return `${estilo?.espessura_px ?? ESPESSURA_PADRAO_PX} px na tela`;
+}
+
 /** Resumo das escolhas antes de processar: [{ rotulo, valor }], só texto.
  *  values: os do formulário; estilos: os do catálogo (sem catálogo, só o Padrão); logo: se há logo escolhida. */
 export function resumoEnvio(values, { estilos = [], logo = false } = {}) {
@@ -181,7 +262,7 @@ export function resumoEnvio(values, { estilos = [], logo = false } = {}) {
   itens.push({ rotulo: "Estilo", valor: estilo ? `${estilo.nome}${cores ? ", com cores personalizadas" : ""}` : "Padrão" });
   const alfa = validateAlfa(values.alfa_preenchimento);
   itens.push({ rotulo: "Opacidade", valor: alfa.ok ? `${Math.round(alfa.value * 100)}%` : "Inválida" });
-  itens.push({ rotulo: "Layout", valor: (LAYOUTS.find((l) => l.valor === values.legenda) ?? LAYOUTS[0]).nome });
+  itens.push({ rotulo: "Layout", valor: layoutDe(values.legenda).nome });
   if (logo) itens.push({ rotulo: "Logo", valor: "Incluída" });
   return itens;
 }

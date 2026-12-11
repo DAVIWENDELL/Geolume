@@ -474,3 +474,66 @@ test("mapView muda o polígono só por setStyle (sem setColors nem setOpacity)",
   assert.equal("setColors" in view, false);
   assert.equal("setOpacity" in view, false);
 });
+
+// ---- Ferramentas do editor: centralizar, zoom e mudança de tamanho ----------------------
+
+/** Mapa falso com zoom e movimento, só para estes testes. */
+function comZoom() {
+  const niveis = [];
+  const s = setup({ onZoom: (z) => niveis.push(z) });
+  const criar = s.L.map;
+  s.L.map = (...args) => {
+    const map = criar(...args);
+    const eventos = {};
+    Object.assign(map, {
+      zoom: 15, pans: [],
+      on(nomes, fn) { for (const n of nomes.split(" ")) (eventos[n] ??= []).push(fn); return map; },
+      fire(nome) { for (const fn of eventos[nome] ?? []) fn({}); },
+      getZoom: () => map.zoom,
+      zoomIn() { map.zoom += 1; map.fire("zoomend"); },
+      zoomOut() { map.zoom -= 1; map.fire("zoomend"); },
+      panTo(p) { map.pans.push(p); },
+    });
+    return map;
+  };
+  return { ...s, niveis, mapa: () => s.log.maps.at(-1) };
+}
+
+test("centralizar e zoom sem geometria não fazem nada", () => {
+  const { view, log } = comZoom();
+  assert.equal(view.center(), false);
+  assert.equal(view.zoomBy(1), false);
+  view.resize();
+  assert.equal(log.maps.length, 0);
+});
+
+test("onZoom informa o nível ao desenhar, ao mudar o zoom e null ao limpar", () => {
+  const { view, niveis } = comZoom();
+  view.show(GEOMETRY, BOUNDS);
+  view.zoomBy(1);
+  view.zoomBy(-1);
+  view.clear();
+  assert.deepEqual(niveis, [15, 16, 15, null]);
+});
+
+test("centralizar leva ao meio da geometria sem enquadrar de novo", () => {
+  const { view, mapa } = comZoom();
+  view.show(GEOMETRY, BOUNDS);
+  assert.equal(view.center(), true);
+  const [lat, lon] = mapa().pans[0];
+  assert.ok(Math.abs(lat + 15.795) < 1e-9 && Math.abs(lon + 47.895) < 1e-9);
+  assert.equal(mapa().fits.length, 1);
+});
+
+test("mudança de tamanho reenquadra só enquanto ninguém mexeu no mapa", () => {
+  const { view, mapa } = comZoom();
+  view.show(GEOMETRY, BOUNDS);
+  view.resize();
+  assert.equal(mapa().fits.length, 2);
+  view.zoomBy(1);
+  view.resize();
+  assert.equal(mapa().fits.length, 2);
+  view.fit();
+  view.resize();
+  assert.equal(mapa().fits.length, 4);
+});

@@ -78,6 +78,8 @@ mapa; se o arquivo não existir mais, a tela avisa em vez de quebrar.
   é aberto uma vez (`O_NOFOLLOW`), o descritor é revalidado (caminho real, arquivo
   regular, sem outros hard links) e o corpo sai desse descritor em streaming.
 
+- A fonte Inter (OFL) e os ícones Lucide (ISC) ficam copiados em `web/vendor/inter/` e
+  `web/vendor/lucide/`, com licença e versão.
 - Leaflet 1.9.4 (BSD-2) fica copiado em `web/vendor/leaflet/` (ver `VERSION.txt`);
   se não carregar, a tela funciona sem o mapa.
 - Mapa-base: tiles de `tile.openstreetmap.org`, sem chave, com atribuição
@@ -86,7 +88,7 @@ mapa; se o arquivo não existir mais, a tela avisa em vez de quebrar.
   tiles contratado ou próprio.
 - Os testes E2E substituem só os tiles por um PNG local; a API é sempre a real.
 
-Camadas do mapa (painel acima do mapa, só aparece quando há geometria):
+Camadas do mapa (aba Camadas das propriedades, preenchida quando há geometria):
 
 - O catálogo vem só do servidor: `GET /camadas` (exige sessão, 401 sem ela; mesma
   resposta para qualquer usuário; `Cache-Control: private, max-age=300`) devolve
@@ -112,13 +114,13 @@ Camadas do mapa (painel acima do mapa, só aparece quando há geometria):
 - As escolhas ficam só em memória (sem `localStorage`), valem ao trocar de job e
   voltam ao padrão no logout. Lógica em `web/js/layers.js` (sem DOM) e `web/js/map.js`.
 
-Personalização da prancha ("Personalizar prancha (opcional)", no Novo processamento):
+Personalização da prancha (opcional; layout em Modelos, o resto nas propriedades à direita):
 
 - Campos, todos opcionais: nome do projeto e responsável técnico (até 100
   caracteres, sem quebras de linha nem caracteres de controle), logo da empresa
   (PNG ou JPEG, até 2 MB), cor principal (contorno) e cor de preenchimento
-  (`#RRGGBB`), layout da prancha ("Padrão", "Legenda lateral" ou "Legenda
-  inferior", escolhido em cartões com miniatura), estilo do polígono e opacidade do
+  (`#RRGGBB`), layout da prancha (oito opções, em cartões com
+  o esquema da folha), estilo do polígono e opacidade do
   preenchimento.
 - Estilos (cartões; escolher um preenche as cores, que podem ser trocadas depois e
   mantêm a espessura do estilo): "Padrão" #C80000/#FFC800, 0,6 mm no PDF e 3 px na
@@ -157,19 +159,25 @@ Personalização da prancha ("Personalizar prancha (opcional)", no Novo processa
 
 Layouts da prancha (mapa.pdf):
 
-- Sempre 1 página A4 paisagem, com todo o conteúdo a pelo menos 5 mm da borda e
-  sem rótulos sobrepostos, nos três layouts. "Padrão" é o mapa de antes; "Legenda
+- Sempre 1 página A4, com todo o conteúdo a pelo menos 5 mm da borda e sem rótulos
+  sobrepostos. Os três originais são paisagem: "Padrão" é o mapa de antes; "Legenda
   lateral" põe a legenda na coluna direita, abaixo da escala; "Legenda inferior"
   põe a legenda abaixo do mapa, ao lado da tabela. As fontes não diminuem.
+- Molduras (`geolume_worker/molduras.py`), também no campo `legenda`: `quadros`
+  (Quadros à direita), `largo` (Mapa largo), `aberto` (Mapa aberto, sem tabela: os
+  vértices ficam só no memorial), `retrato` (Mapa alto, A4 retrato) e `moderno`
+  (Moderno, com faixa verde no título). Todas têm legenda e escala numérica,
+  arredondada para cima com dois algarismos. A barra de escala reduz o número de
+  segmentos quando os números não cabem entre as marcas (mínimo de 1,5 mm entre eles). Em coluna estreita a tabela traz só E e N;
+  azimute e distância ficam no memorial.
 - Tabela de vértices: entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
   vértices no memorial descritivo." A lista completa fica sempre no memorial.
 - Propriedades longas do GeoJSON são cortadas com "…" na largura da coluna, só no
   mapa; no memorial saem inteiras (quebradas em linhas) e o `resultado.json`
   guarda o valor original, sem alteração.
-- Layout inválido é recusado com mensagem fixa, sem ecoar o valor: 422 "Legenda
-  deve ser 'nenhuma', 'lateral' ou 'inferior'." na API e "Layout da prancha
-  inválido." no navegador (nenhum envio sai). O worker revalida.
+- Layout inválido é recusado com mensagem fixa, sem ecoar o valor: "Layout da prancha
+  inválido.", com 422 na API e antes do envio no navegador. O worker revalida.
 
 Memorial paginado (memorial.pdf):
 
@@ -179,8 +187,12 @@ Memorial paginado (memorial.pdf):
 - Quadro de vértices e descrição continuam na página seguinte quando não cabem:
   todos os vértices, em ordem, sem repetir nem perder; a continuação do quadro
   tem o título "Quadro de vértices (continuação)" e o cabeçalho da tabela. Um
-  título de seção nunca fica sozinho no fim da página. Com 300 vértices são 5
-  páginas.
+  título de seção nunca fica sozinho no fim da página.
+- Descrição perimetral trecho a trecho: começa no V1 com as coordenadas N e E e,
+  para cada vértice, "deste, segue com azimute de … e distância de … m até o
+  vértice Vk, de coordenadas N … m e E … m;", fechando em "até o vértice V1, ponto
+  inicial da descrição deste perímetro.". Azimute e distância são os do quadro.
+  Com 6 vértices cabe em uma página; acima disso continua nas páginas seguintes.
 
 Textos no PDF (mapa e memorial):
 

@@ -29,6 +29,10 @@ FastAPI/Celery ◄────────────── Redis
 - `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas, foto de perfil e arquivos estáticos (`web_estatico.py`, com `Cache-Control: no-cache`).
 - `worker/avatar.py`: validação e normalização da foto de perfil (PNG 256 px, guardada em `users.avatar_png`).
 - `worker/web/`: HTML/CSS/JavaScript sem etapa de build.
+- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização e personalização da prancha.
+- `worker/web/js/shell.js`: moldura do editor (painéis, abas, menus, avisos), sem conhecer API nem jobs.
+- `worker/web/tokens.css`: tokens visuais; `styles.css` os consome.
+- `worker/web/vendor/`: Leaflet 1.9.4, fonte Inter 5.3.1 e ícones Lucide 1.89.0, todos locais.
 - `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização, personalização da prancha e menu do perfil (`perfil.js`: foto e preferências de acessibilidade no `localStorage`).
 - `worker/web/vendor/leaflet/`: Leaflet 1.9.4 local.
 
@@ -41,7 +45,8 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 - `geolume_worker/processing.py`: processamento e resumo da parcela.
 - `geolume_worker/qgis_session.py`: inicialização/finalização controlada do QGIS.
 - `geolume_worker/job.py`: contrato do job, métricas e artefatos.
-- `geolume_worker/layout.py`: mapa A4 paisagem.
+- `geolume_worker/layout.py`: mapa A4 (paisagem ou retrato).
+- `geolume_worker/molduras.py`: medidas das molduras, espelhadas em `web/js/prancha.js` e conferidas por `tests/fixtures/molduras.json`.
 - `geolume_worker/memorial.py`: memorial A4 retrato paginado.
 - `geolume_worker/prancha.py`: validação de opções/logo e personalização da prancha.
 - `geolume_worker/camadas.py`: catálogo de camadas e estilos.
@@ -82,7 +87,7 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 
 ## Contratos de saída
 
-`resultado.json` inclui versão do esquema, identificação da entrada/job, propriedades, EPSG de saída, área, perímetro, vértices e métricas. O mapa é A4 paisagem; o memorial é A4 retrato, pode ser paginado e contém rodapé indicando que é preliminar.
+`resultado.json` inclui versão do esquema, identificação da entrada/job, propriedades, EPSG de saída, área, perímetro, vértices e métricas. O mapa é A4 paisagem, ou retrato no layout `retrato`; o memorial é A4 retrato, pode ser paginado e contém rodapé indicando que é preliminar.
 
 Regressão coberta em `worker/tests/test_contrato_artefatos.py`, com a gleba fictícia `gleba_rural_exemplo.geojson` gerada pelo QGIS em pasta temporária: texto do `memorial.pdf` (`pdftotext -layout`) igual a `fixtures/memorial_gleba_6v.txt`; `resultado.json` igual a `fixtures/resultado_gleba_6v.json` sem `job_id` e sem os valores de `metricas` (tempo e memória variam); contrato exato do JSON (as 10 chaves na ordem, tipos, `versao_esquema` 1, `pdf_memorial` `memorial.pdf`, `crs_saida` `EPSG:n`, vértices com `id`, `e`, `n`, `azimute`, `distancia_m` e `metricas` com as 4 fases), com chave ausente, chave a mais e tipo trocado recusados; e opções de prancha (projeto, responsável, legenda, estilo, cores, opacidade, logo) sem efeito no memorial nem no JSON. Mudança intencional no memorial ou no JSON exige regenerar a referência e revisar o diff.
 

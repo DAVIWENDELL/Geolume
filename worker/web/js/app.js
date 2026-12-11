@@ -3,6 +3,19 @@ import { createApi } from "./api.js";
 import { parseGeoJsonPreview, parseMetrics } from "./geo.js";
 import { CATALOGO_VAZIO, parseCatalogo } from "./layers.js";
 import { createMapView } from "./map.js";
+import {
+  etapaArquivo,
+  formatBytes,
+  isCurrent,
+  isTerminal,
+  mensagemErro,
+  motivoProcessar,
+  normalizeStatus,
+  seloDocumento,
+  statusLabel,
+  summarize,
+  validateUpload,
+} from "./model.js";
 import { etapaArquivo, historicoVisivel, isCurrent, mensagemErro, motivoProcessar, isTerminal, normalizeStatus, summarize, validateUpload } from "./model.js";
 import { aplicarPreferencias, lerPreferencias, salvarPreferencias, validarFoto } from "./perfil.js";
 import { createPoller } from "./poller.js";
@@ -11,7 +24,12 @@ import {
   PRANCHA_PADRAO,
   alfaFromPercent,
   coresDoEstilo,
+  espessuraTexto,
+  formatoTexto,
+  layoutDe,
+  legendaTexto,
   pranchaFields,
+  pranchaTitle,
   polygonStyle,
   resumoEnvio,
   validateLogo,
@@ -24,6 +42,7 @@ import {
   renderAvatar,
   renderCamadasPanel,
   renderDetail,
+  renderDocumento,
   renderEstiloCards,
   renderHealth,
   renderHistoricoVisivel,
@@ -33,11 +52,13 @@ import {
   renderMessage,
   renderPranchaHead,
   renderPreview,
+  renderFormato,
   renderResumo,
   renderSession,
   renderSummary,
   renderUploadFile,
 } from "./render.js";
+import { createShell } from "./shell.js";
 
 const JOB_INTERVAL = 2_000;
 const LIST_INTERVAL = 5_000;
@@ -49,6 +70,7 @@ const EXPIRED = "Sua sessão expirou. Entre novamente.";
 // 401 fora do login: a sessão acabou no servidor (expirou, logout em outra aba, usuário desativado).
 const api = createApi(undefined, { onUnauthorized: () => state.user && signOut(EXPIRED) });
 const $ = (testid) => document.querySelector(`[data-testid="${testid}"]`);
+const shell = createShell();
 
 const ui = {
   health: $("health"),
@@ -57,6 +79,20 @@ const ui = {
   file: $("upload-file"),
   message: $("upload-message"),
   submit: $("upload-submit"),
+  submitTexto: document.querySelector("[data-submit-texto]"),
+  fileRemove: $("upload-remove"),
+  folha: document.querySelector("[data-folha]"),
+  soApp: document.querySelectorAll("[data-so-app]"), // barra superior, editor e barra de status
+  perfilPapel: document.querySelector("[data-perfil-papel]"),
+  poligono: $("polygon-button"),
+  mapaBotoes: document.querySelectorAll("[data-mapa]"),
+  zoom: $("zoom-valor"),
+  barraZoom: document.querySelector('[data-barra="zoom"]'),
+  espessura: document.querySelector("[data-espessura]"),
+  legendaTexto: document.querySelector("[data-legenda-texto]"),
+  paginaTexto: document.querySelector("[data-pagina-texto]"),
+  elementosTexto: document.querySelector("[data-elementos-texto]"),
+  avisosJob: document.querySelectorAll("[data-aviso-job]"),
   detail: $("detail"),
   summary: $("summary"),
   jobsBody: document.querySelector("[data-jobs-body]"),
@@ -98,6 +134,11 @@ const ui = {
   arquivo: document.querySelector("[data-arquivo]"),
   resumo: $("envio-resumo"),
   envioMotivo: $("envio-motivo"),
+  novaVersao: $("nova-versao"),
+  rascunho: $("rascunho"),
+  rascunhoOrigem: document.querySelector("[data-rascunho-origem]"),
+  rascunhoModelo: $("rascunho-modelo"),
+  rascunhoAviso: $("rascunho-aviso"),
 };
 
 // Campos da prancha pelo nome que a API espera.
@@ -116,7 +157,24 @@ const jobsLoadingRow = ui.jobsBody.querySelector("[data-jobs-loading]").cloneNod
 // Catálogo de GET /camadas, pedido só depois do login. Até chegar (ou se falhar), CATALOGO_VAZIO:
 // polígono sem mapa-base e nenhum tile. Escolhas de camadas só em memória, até o logout.
 let catalogo = CATALOGO_VAZIO;
-const mapView = createMapView($("preview-map"), { onChange: (mapState) => renderMapTools(ui.preview, mapState, catalogo) });
+const mapView = createMapView($("preview-map"), {
+  onChange: showMapTools,
+  onZoom(nivel) {
+    ui.zoom.textContent = nivel ?? "—";
+    ui.barraZoom.textContent = nivel == null ? "" : `Zoom ${nivel}`;
+  },
+  // Na tela larga a página não rola, então a roda do mouse pode dar zoom; nas menores ela rola a página.
+  rodaDoMouse: () => matchMedia("(min-width: 1024px)").matches,
+});
+// Painéis abrem e fecham: o mapa acompanha o espaço que sobrou.
+new ResizeObserver(() => mapView.resize()).observe($("preview-map"));
+
+/** Aba Camadas, legenda e botões do mapa a partir do estado do mapa. */
+function showMapTools(mapState) {
+  renderMapTools(ui.app, mapState, catalogo);
+  for (const botao of ui.mapaBotoes) botao.disabled = !mapState.visible;
+  ui.poligono.setAttribute("aria-pressed", String(mapState.view.polygon));
+}
 
 const estiloEscolhido = () => ui.pranchaEstilos.querySelector('input[name="prancha-estilo"]:checked')?.value ?? "";
 
@@ -125,8 +183,7 @@ function showCatalogo(next, { erro = false } = {}) {
   catalogo = next;
   renderCamadasPanel(ui.camadas, catalogo, { erro });
   renderEstiloCards(ui.pranchaEstilos, catalogo.estilos, estiloEscolhido() || PRANCHA_PADRAO.estilo);
-  mapView.setCatalogo(catalogo);
-  renderMapTools(ui.preview, mapView.state, catalogo);
+  mapView.setCatalogo(catalogo); // avisa showMapTools, já com o catálogo novo
   showEnvio(); // os nomes dos estilos do resumo vêm do catálogo
 }
 
@@ -148,7 +205,14 @@ const state = {
   inputs: new Map(), // task_id -> { loading } | { message, retry? } enquanto não há shape
   metrics: new Map(), // task_id -> { areaHa, perimetroM } | null
   logo: null, // { file, url } da logo escolhida; url (de objeto) só se passou na checagem
+  // Nova versão de um job concluído: { gen, origem (task_id), nome, avisoArquivo, avisoLogo }. Enquanto existe, a tela
+  // mostra o rascunho (arquivo e opções do formulário), não o job aberto, mesmo sem arquivo.
+  rascunho: null,
+  rascunhoGen: 0, // descarta cargas de um rascunho superado
 };
+
+/** O centro mostra o job aberto (e não o que está sendo editado para o próximo envio)? */
+const vendoJob = () => !state.file && !state.rascunho && state.selectedTaskId != null;
 
 showCatalogo(CATALOGO_VAZIO);
 
@@ -199,6 +263,10 @@ async function refreshJobs({ isStale }) {
     const key = JSON.stringify(jobs);
     if (key !== state.jobsKey) {
       state.jobsKey = key;
+      renderJobs(ui.jobsBody, jobs, state.selectedTaskId, (job) => {
+        selectJob(job);
+        shell.mostrarCentro();
+      });
       renderJobs(ui.jobsBody, jobs, state.selectedTaskId, (job) => selectJob(job));
       state.jobs = jobs;
       showHistorico();
@@ -259,6 +327,7 @@ function pollSelected(taskId) {
       state.warning = null;
       state.job = toJob(data, state.job);
       renderDetail(ui.detail, state.job);
+      showDocumento();
       if (state.job.status !== previous) reloadJobs();
       if (state.job.status === "completed" && previous !== "completed") loadMetrics(taskId);
       return !isTerminal(state.job.status);
@@ -307,12 +376,61 @@ function jobPrancha(prancha) {
   return { ...prancha, logo };
 }
 
-/** Etapas 2 e 4 do envio: situação do arquivo escolhido e resumo do que vai para o mapa.pdf. */
-function showEnvio() {
+function etapaAtual() {
   const file = state.file;
   const preview = state.preview?.file === file ? state.preview.result : null;
-  renderArquivo(ui.arquivo, etapaArquivo({ file, check: validateUpload(file), preview }));
-  renderResumo(ui.resumo, resumoEnvio(pranchaValues(), { estilos: catalogo.estilos, logo: Boolean(state.logo?.url) }));
+  return etapaArquivo({ file, check: validateUpload(file), preview });
+}
+
+/** Barra superior e barra de status: o arquivo escolhido tem prioridade; senão, o job aberto (como no mapa). */
+function showDocumento() {
+  const file = state.file;
+  const job = vendoJob() ? state.job : null;
+  ui.novaVersao.hidden = state.job?.status !== "completed";
+  const selo = seloDocumento({ estado: etapaAtual().estado, status: job?.status ?? null });
+  renderDocumento(document, {
+    titulo: pranchaTitle(job ? job.prancha?.projeto : PRANCHA_INPUTS.projeto.value),
+    arquivo: file?.name ?? job?.input_filename ?? "",
+    tamanho: file ? formatBytes(file.size) : "",
+    selo,
+    validacao: file ? `Validação: ${selo.texto}` : "",
+    processamento: state.job ? `Processamento: ${statusLabel(state.job.status)}` : "",
+    editavel: !job,
+    taskId: job?.status === "completed" ? job.task_id : null,
+  });
+  for (const aviso of ui.avisosJob) aviso.hidden = !job;
+}
+
+/** Painel Projeto e propriedades: situação do arquivo e o que vai para o mapa.pdf. */
+function showEnvio() {
+  const values = pranchaValues();
+  renderArquivo(ui.arquivo, etapaAtual());
+  ui.fileRemove.hidden = !state.file;
+  renderResumo(ui.resumo, resumoEnvio(values, { estilos: catalogo.estilos, logo: Boolean(state.logo?.url) }));
+  for (const campo of ["cor_contorno", "cor_preenchimento"]) {
+    document.querySelector(`[data-hex="${campo}"]`).textContent = values[campo].toUpperCase();
+  }
+  ui.espessura.textContent = espessuraTexto(values.estilo, catalogo.estilos);
+  const layout = layoutDe(values.legenda);
+  const formato = formatoTexto(layout);
+  ui.legendaTexto.textContent = legendaTexto(layout);
+  ui.paginaTexto.textContent = `${formato.nome}, ${formato.medida}`;
+  ui.elementosTexto.textContent = `Norte, escala e dados do imóvel${layout.quadros.tabela ? "; tabela de vértices" : ". Vértices só no memorial"}`;
+  // A folha segue o que está na tela: o job aberto usa o layout dele; sem job, o escolhido em Modelos.
+  renderFormato(document, vendoJob() ? layoutDe(state.job?.prancha?.legenda) : layout);
+  renderRascunho(layout);
+  showDocumento();
+}
+
+/** Faixa do rascunho: de qual arquivo é a nova versão, o modelo escolhido agora e o aviso, se houver. */
+function renderRascunho(layout) {
+  const rascunho = state.rascunho;
+  ui.rascunho.hidden = !rascunho;
+  ui.rascunhoOrigem.textContent = rascunho ? `Nova versão de ${rascunho.nome}` : "";
+  ui.rascunhoModelo.textContent = rascunho ? layout.nome : "";
+  const aviso = rascunho ? [rascunho.avisoArquivo, rascunho.avisoLogo].filter(Boolean).join(" ") : "";
+  ui.rascunhoAviso.textContent = aviso;
+  ui.rascunhoAviso.hidden = !aviso;
 }
 
 /** Arquivo selecionado tem prioridade; senão, o job selecionado; senão, o convite. */
@@ -325,34 +443,40 @@ function showPreview() {
     const ready = state.preview?.file === file ? state.preview.result : null;
     if (!readable || !ready) {
       mapView.clear();
-      return renderPreview(ui.preview, { message: readable ? `Lendo ${file.name}…` : PREVIEW_IDLE });
+      return renderPreview(ui.app, { message: readable ? `Lendo ${file.name}…` : PREVIEW_IDLE });
     }
     if (!ready.ok) {
       mapView.clear();
-      return renderPreview(ui.preview, {
+      return renderPreview(ui.app, {
         message: `${file.name}: ${ready.message} O processamento provavelmente falhará; você ainda pode enviar para confirmar.`,
         kind: "error",
       });
     }
-    return renderPreview(ui.preview, { message: drawOrNotice(ready, `${file.name}: polígono pronto para processar.`) });
+    return renderPreview(ui.app, { message: drawOrNotice(ready, `${file.name}: polígono pronto para processar.`) });
   }
 
+  if (state.rascunho) {
+    // Rascunho ainda sem arquivo (carregando ou original indisponível): as opções dele, sem polígono.
+    showPrancha({ ...pranchaValues(), logo: state.logo?.url ?? null }, false);
+    mapView.clear();
+    return renderPreview(ui.app, { message: "Rascunho de nova versão: escolha o GeoJSON para ver o polígono." });
+  }
   const taskId = state.selectedTaskId;
   showPrancha(jobPrancha(state.job?.prancha), taskId != null);
   if (taskId == null) {
     mapView.clear();
-    return renderPreview(ui.preview, { message: PREVIEW_IDLE });
+    return renderPreview(ui.app, { message: PREVIEW_IDLE });
   }
   const metrics = state.metrics.get(taskId) ?? null;
   const shape = state.shapes.get(taskId);
-  if (shape) return renderPreview(ui.preview, { message: drawOrNotice(shape, `Job selecionado: ${shape.name}.`), metrics });
+  if (shape) return renderPreview(ui.app, { message: drawOrNotice(shape, `Job selecionado: ${shape.name}.`), metrics });
   mapView.clear();
   const input = state.inputs.get(taskId);
   if (!input || input.loading) {
     const name = state.job?.input_filename;
-    return renderPreview(ui.preview, { message: name ? `Carregando a geometria de ${name}…` : "Carregando a geometria do job…", metrics });
+    return renderPreview(ui.app, { message: name ? `Carregando a geometria de ${name}…` : "Carregando a geometria do job…", metrics });
   }
-  return renderPreview(ui.preview, { message: input.message, kind: "error", metrics });
+  return renderPreview(ui.app, { message: input.message, kind: "error", metrics });
 }
 
 /** Geometria original de um job do histórico; o cache por task_id impede misturar respostas. */
@@ -414,9 +538,14 @@ ui.camadas.addEventListener("change", (event) => {
   const input = event.target;
   if (input.dataset.testid === "polygon-toggle") mapView.setPolygonVisible(input.checked);
   // Camada recusada (desabilitada ou desconhecida): o controle volta para a atual.
-  else if (input.name === "map-base" && !mapView.setBase(input.value)) renderMapTools(ui.preview, mapView.state, catalogo);
+  else if (input.name === "map-base" && !mapView.setBase(input.value)) showMapTools(mapView.state);
 });
 $("polygon-fit").addEventListener("click", () => mapView.fit());
+$("map-center").addEventListener("click", () => mapView.center());
+ui.poligono.addEventListener("click", () => mapView.setPolygonVisible(!mapView.state.view.polygon));
+for (const botao of document.querySelectorAll("[data-zoom]")) {
+  botao.addEventListener("click", () => mapView.zoomBy(Number(botao.dataset.zoom)));
+}
 
 // ---- Prancha ------------------------------------------------------------
 
@@ -441,7 +570,9 @@ function pranchaCheck() {
 function updateSubmit() {
   const motivo = motivoProcessar({ sending: state.sending, arquivoOk: validateUpload(state.file).ok, pranchaOk: pranchaCheck().ok });
   ui.submit.disabled = Boolean(motivo);
-  ui.envioMotivo.textContent = state.sending ? "" : motivo; // durante o envio o próprio botão diz "Enviando…"
+  // Durante o envio o próprio botão diz "Enviando…".
+  ui.envioMotivo.textContent = state.sending ? "" : motivo || "Pronto para processar";
+  ui.envioMotivo.toggleAttribute("data-pronto", !motivo);
 }
 
 function pranchaChanged() {
@@ -485,6 +616,72 @@ ui.pranchaEstilos.addEventListener("change", (event) => {
 ui.pranchaLogo.addEventListener("change", () => setLogo(ui.pranchaLogo.files[0] ?? null));
 ui.pranchaLogoRemove.addEventListener("click", () => setLogo(null));
 ui.pranchaReset.addEventListener("click", resetPrancha);
+
+/** Opções salvas de um job (prancha pública, nula = padrão) nos controles; a logo vem à parte. */
+function aplicarPrancha(prancha) {
+  const p = { ...PRANCHA_PADRAO };
+  for (const campo of Object.keys(p)) if (prancha?.[campo] != null) p[campo] = prancha[campo];
+  PRANCHA_INPUTS.projeto.value = p.projeto;
+  PRANCHA_INPUTS.responsavel.value = p.responsavel;
+  PRANCHA_INPUTS.cor_contorno.value = p.cor_contorno.toLowerCase();
+  PRANCHA_INPUTS.cor_preenchimento.value = p.cor_preenchimento.toLowerCase();
+  for (const radio of LAYOUT_RADIOS) radio.checked = radio.value === p.legenda;
+  for (const radio of ui.pranchaEstilos.querySelectorAll('input[name="prancha-estilo"]')) radio.checked = radio.value === p.estilo;
+  // O controle anda de 1 em 1 %: um alfa salvo pela API com mais casas é arredondado no rascunho.
+  ui.pranchaAlfa.value = String(Math.round(p.alfa_preenchimento * 100));
+}
+
+const ORIGINAL_INDISPONIVEL =
+  "O GeoJSON original deste processamento não está mais disponível. As opções da prancha foram mantidas: escolha o arquivo de novo para processar.";
+
+/**
+ * Nova versão do job concluído aberto: um rascunho com o mesmo GeoJSON (pela rota autorizada do
+ * próprio job, bytes intactos) e as opções salvas. Processar cria outro job; o de origem não muda.
+ */
+async function criarNovaVersao() {
+  const job = state.job;
+  if (job?.status !== "completed") return;
+  const session = state.session;
+  const gen = ++state.rascunhoGen;
+  const prancha = jobPrancha(job.prancha);
+  const nome = job.input_filename || "entrada.geojson";
+  state.rascunho = { gen, origem: job.task_id, nome, avisoArquivo: "", avisoLogo: "" };
+  ui.input.value = "";
+  state.file = null; // setFile abaixo, já com o rascunho, refaz a tela uma vez só
+  aplicarPrancha(prancha);
+  setLogo(null);
+  setFile(null);
+  shell.mostrarCentro();
+
+  const [entrada, logo] = await Promise.allSettled([
+    api.getInputArquivo(job.task_id),
+    prancha?.logo ? api.getLogo(job.task_id) : Promise.resolve(null),
+  ]);
+  if (session !== state.session || state.rascunho?.gen !== gen) return; // saiu ou outro rascunho começou
+  if (logo.status === "fulfilled" && logo.value) setLogo(new File([logo.value], "logo.png", { type: "image/png" }));
+  else if (logo.status === "rejected") state.rascunho.avisoLogo = "A logo do processamento anterior não está disponível; a nova versão sai sem logo.";
+  if (state.file) {
+    // Escolheu outro arquivo enquanto carregava: ele vale.
+  } else if (entrada.status === "fulfilled") {
+    setFile(new File([entrada.value], nome, { type: "application/geo+json" }));
+  } else {
+    state.rascunho.avisoArquivo = entrada.reason?.status === 404
+      ? ORIGINAL_INDISPONIVEL
+      : `Não foi possível carregar o GeoJSON original (${entrada.reason?.message ?? "erro"}). Escolha o arquivo de novo para processar.`;
+  }
+  showPreview();
+}
+
+function descartarRascunho() {
+  state.rascunho = null;
+  state.rascunhoGen += 1;
+  resetPrancha();
+  ui.input.value = "";
+  setFile(null);
+}
+
+ui.novaVersao.addEventListener("click", criarNovaVersao);
+$("rascunho-descartar").addEventListener("click", descartarRascunho);
 $("prancha-logo").addEventListener("error", (event) => {
   event.target.hidden = true; // logo indisponível: o cabeçalho segue sem ela
 });
@@ -493,6 +690,7 @@ $("prancha-logo").addEventListener("error", (event) => {
 
 function setFile(file) {
   state.file = file ?? null;
+  if (state.file && state.rascunho) state.rascunho.avisoArquivo = ""; // o arquivo que faltava foi escolhido
   renderUploadFile(ui.file, state.file);
   const check = validateUpload(state.file);
   if (state.file && !check.ok) renderMessage(ui.message, check.message, "error");
@@ -536,11 +734,13 @@ async function submit() {
   const session = state.session;
   state.sending = true;
   ui.submit.disabled = true;
-  ui.submit.textContent = "Enviando…";
+  ui.submitTexto.textContent = "Enviando…";
   renderMessage(ui.message, "");
   try {
     const queued = await api.enqueue(file, { fields, logo });
     if (session !== state.session) return; // saiu durante o envio: nada disso é do usuário atual
+    state.rascunho = null; // a nova versão virou um job; o de origem segue no histórico
+    state.rascunhoGen += 1;
     const sent = before ?? previewOf();
     if (sent?.ok) state.shapes.set(queued.task_id, { name: file.name, geometry: sent.geometry, bounds: sent.bounds });
     state.sending = false;
@@ -565,26 +765,34 @@ async function submit() {
     const motivo = mensagemErro(err.message).replace(/\.$/, "");
     uploadNotice(`Não foi possível enviar: ${motivo}.`, "error");
   } finally {
-    ui.submit.textContent = "Processar";
+    ui.submitTexto.textContent = "Processar";
   }
 }
 
 ui.input.addEventListener("change", () => setFile(ui.input.files[0]));
 ui.submit.addEventListener("click", submit);
+ui.fileRemove.addEventListener("click", () => {
+  ui.input.value = "";
+  setFile(null);
+  ui.input.focus(); // o botão some: o foco volta para o seletor
+});
 
-for (const type of ["dragenter", "dragover"]) {
-  ui.drop.addEventListener(type, (event) => {
-    event.preventDefault();
-    ui.drop.classList.add("is-dragging");
-  });
+// Soltar o arquivo vale no painel Projeto e em cima da folha.
+for (const alvo of [ui.drop, ui.folha]) {
+  for (const type of ["dragenter", "dragover"]) {
+    alvo.addEventListener(type, (event) => {
+      event.preventDefault();
+      alvo.classList.add("is-dragging");
+    });
+  }
+  for (const type of ["dragleave", "drop"]) {
+    alvo.addEventListener(type, (event) => {
+      event.preventDefault();
+      alvo.classList.remove("is-dragging");
+    });
+  }
+  alvo.addEventListener("drop", (event) => event.dataTransfer.files.length && setFile(event.dataTransfer.files[0]));
 }
-for (const type of ["dragleave", "drop"]) {
-  ui.drop.addEventListener(type, (event) => {
-    event.preventDefault();
-    ui.drop.classList.remove("is-dragging");
-  });
-}
-ui.drop.addEventListener("drop", (event) => setFile(event.dataTransfer.files[0]));
 
 // ---- Copiar ids ---------------------------------------------------------
 
@@ -606,9 +814,10 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
 function start(user) {
   state.user = user;
   renderSession(ui.session, user);
+  ui.perfilPapel.textContent = user.role === "admin" ? "Administrador" : "Membro";
   renderMessage(ui.loginMessage, "");
   ui.login.hidden = true;
-  ui.app.hidden = false;
+  for (const el of ui.soApp) el.hidden = false;
   renderDetail(ui.detail, null);
   showPreview();
   listPoller.start();
@@ -634,14 +843,16 @@ function signOut(message = "", kind = "error") {
   state.inputs.clear();
   state.metrics.clear();
   state.preview = null;
+  state.rascunho = null;
+  state.rascunhoGen += 1;
 
   resetPrancha(); // personalização não passa para o próximo usuário
-  ui.pranchaForm.open = false;
+  shell.reset();
   ui.input.value = "";
   setFile(null); // descarta leitura pendente e limpa pré-visualização e mapa
   mapView.reset(); // camadas voltam ao padrão para a próxima sessão
   showCatalogo(CATALOGO_VAZIO); // o próximo login pede o catálogo de novo
-  ui.submit.textContent = "Processar";
+  ui.submitTexto.textContent = "Processar";
   renderMessage(ui.message, "");
   renderDetail(ui.detail, null);
   ui.jobsBody.replaceChildren(jobsLoadingRow.cloneNode(true));
@@ -654,7 +865,8 @@ function signOut(message = "", kind = "error") {
   ui.perfilInput.value = "";
   renderMessage(ui.perfilMensagem, "");
   renderSession(ui.session, null);
-  ui.app.hidden = true;
+  ui.perfilPapel.textContent = "";
+  for (const el of ui.soApp) el.hidden = true;
   ui.login.hidden = false;
   renderMessage(ui.loginMessage, message, message ? kind : undefined);
 }

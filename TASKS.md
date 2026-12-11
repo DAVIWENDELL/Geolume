@@ -11,10 +11,9 @@ Legenda: `[ ]` pendente · `[x]` verificado no repositório · `[?]` precisa de 
 - [x] Redis + Celery com uma sessão QGIS por processo.
 - [x] PostgreSQL para usuários, sessões e jobs.
 - [x] Upload, histórico, polling, downloads e mapa Leaflet local.
-- [x] Personalização opcional da prancha com cores, logo e três layouts.
+- [x] Personalização opcional da prancha com cores, logo e oito layouts; cinco são molduras próprias, com A4 retrato e escala numérica (2026-12-08: PDFs reais inspecionados).
 - [x] Catálogo de camadas servido por `GET /camadas`, estilos do polígono (Padrão, Técnico, Preto e branco) e opacidade do preenchimento iguais na pré-visualização e no `mapa.pdf` (verificação final em 2026-10-01: suítes completas verdes, PDFs reais inspecionados, geração em container sem rede).
-- [x] Tela principal reorganizada para o fluxo de cliente: arquivo e configuração à esquerda, mapa e resultado à direita, histórico compacto abaixo; desktop e mobile verificados pelo Playwright.
-- [x] Botão Processar mantido alcançável com a prancha aberta, removendo o sticky da coluna de fluxo e cobrindo o comportamento com E2E.
+- [x] Redesign da interface como editor (2026-12-08): barra superior, navegação recolhível, painéis Projeto/Modelos/Histórico/Ajuda, folha central, propriedades em abas e barra de status, sem mudar API, worker ou PDFs. Substitui a composição anterior da tela; unitários e E2E adaptados e ampliados (`tests-web/e2e/interface.spec.mjs`).
 - [x] Varredura final de UX da tela principal (2026-10-01): amostra da legenda segue o estilo do polígono, alvos de 44 px em tablet e celular, histórico mobile sem links no cartão e falha sem código interno; cobertos por unitário e E2E.
 - [x] Pré-visualização e resultado fixos (sticky) no desktop enquanto o fluxo rola; tablet e celular sem mudança; coberto por E2E (2026-10-12, branch `feature/frontend-design-miller`, aguardando revisão).
 - [x] Responsividade: coluna fixa deixou de cortar o resultado em notebooks (fixa no fim quando é mais alta que a tela, sem rolagem interna) e zoom do mapa com 44 px no toque; E2E em 1024×768, 1280×720, 1366×768 e 1536×864 e varredura em Chrome, Firefox e WebKit (2026-10-19, mesma branch, aguardando revisão).
@@ -42,6 +41,12 @@ Legenda: `[ ]` pendente · `[x]` verificado no repositório · `[?]` precisa de 
 
 ## Próxima prioridade — experiência
 
+- [x] Teste dos modelos (2026-12-09): `prancha.spec.mjs` esperava `POST /jobs`, mas a tela envia `/jobs/async`. Agora cobre os oito modelos pelo task_id da resposta 202 e confere no `mapa.pdf` a orientação, a tabela de vértices e a posição dos quadros contra `LAYOUTS`.
+- [x] Nova versão de um job concluído pelo Histórico (2026-12-09), com o caso de GeoJSON original indisponível; `versao.spec.mjs` em desktop e celular.
+- [x] Prévia esquemática na folha central (2026-12-09): mapa e quadros do modelo, faixa do Moderno, legibilidade conferida na tela e em PDFs A4 com imóvel alongado e com 240 vértices (`previa.spec.mjs`).
+- [x] Barra de escala legível (2026-12-10): com o imóvel de 240 vértices os números se encostavam ("0 100200300400 m") nos três layouts originais. A barra agora reduz os segmentos quando os números não cabem; saiu "0 200 400 600 m". `test_escala_legivel.py` cobre 7 imóveis × 8 layouts no PDF real; os demais imóveis ficaram iguais.
+- [x] Descrição perimetral trecho a trecho no memorial (2026-12-10): azimute, distância e coordenadas de cada vértice, do V1 de volta ao V1, coerentes com o quadro. Memorial continua preliminar. A regra de uma página passou de 14 para 6 vértices, porque o texto completo ocupa mais espaço.
+- [ ] Ajustar os layouts da prancha conforme a revisão do cliente (mudanças ainda a definir).
 - [ ] Melhorar acessibilidade e UX pendentes sem alterar o contrato de jobs.
 - [x] Menu do perfil: foto de perfil no servidor (`/auth/me/avatar`) e acessibilidade (tamanho do texto, alto contraste, foco visível), com testes de API, unidade e E2E.
 - [ ] Confirmar o provedor de tiles para uso comercial antes de ativar satélite ou abrir tráfego de produção.

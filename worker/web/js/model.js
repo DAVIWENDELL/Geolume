@@ -96,6 +96,23 @@ export function etapaArquivo({ file, check, preview } = {}) {
   return { estado: "alerta", texto: `${preview.message} O processamento provavelmente falhará; você ainda pode enviar para confirmar.` };
 }
 
+const SELO_ARQUIVO = {
+  invalido: ["erro", "Arquivo inválido"],
+  lendo: ["ativo", "Conferindo"],
+  valido: ["ok", "GeoJSON válido"],
+  alerta: ["alerta", "Conferir polígono"],
+};
+const SELO_JOB = { queued: "ativo", started: "ativo", completed: "ok", failed: "erro" };
+
+/** Selo da barra superior: o arquivo escolhido tem prioridade sobre o job aberto, como no mapa.
+ *  estado: o de etapaArquivo; status: o do job selecionado (normalizado) ou null. */
+export function seloDocumento({ estado = "vazio", status = null } = {}) {
+  const arquivo = SELO_ARQUIVO[estado];
+  if (arquivo) return { tom: arquivo[0], texto: arquivo[1] };
+  if (status) return { tom: SELO_JOB[status] ?? "neutro", texto: statusLabel(status) };
+  return { tom: "neutro", texto: "Nenhum arquivo" };
+}
+
 /** Motivo de falha para quem lê: sem o código interno do início ("geometria_invalida: ..."). */
 export function mensagemErro(erro) {
   return typeof erro === "string" ? erro.replace(/^[a-z_]+: /, "") : "";

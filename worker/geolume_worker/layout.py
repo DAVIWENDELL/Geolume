@@ -1,4 +1,4 @@
-"""Layout de impressão A4 paisagem exportado para PDF."""
+"""Layout de impressão A4 exportado para PDF: os três originais e as molduras de molduras.py."""
 
 import math
 from pathlib import Path
@@ -22,15 +22,24 @@ from qgis.core import (
     QgsLayoutItemShape,
     QgsLayoutPoint,
     QgsLayoutSize,
+    QgsNumericFormatContext,
+    QgsPathResolver,
+    QgsPrintLayout,
+    QgsProject,
+    QgsRenderContext,
+    QgsSymbolLayerUtils,
     QgsPointXY,
     QgsPrintLayout,
     QgsProject,
     QgsTextFormat,
+    QgsTextRenderer,
     QgsVectorLayer,
 )
 from qgis.PyQt.QtGui import QColor, QFont
 
 from geolume_worker.camadas import alfa8, estilo_por_id
+from geolume_worker.medida import cortar_para_caber, linhas_que_cabem, medir, quebrar_por_largura
+from geolume_worker.molduras import MOLDURAS, Caixa, Moldura
 from geolume_worker.geometry import denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
 from geolume_worker.medida import cortar_para_caber, linhas_que_cabem, medir
 from geolume_worker.prancha import Prancha
@@ -64,6 +73,7 @@ QUADRO_X = FAIXA_INFERIOR[0] + 3  # quadro de coordenadas: alinhado com a legend
 QUADRO_BASE = LIMITE_INFERIOR - 3  # folga de 3 mm acima do limite inferior
 _FONTE_TABELA = 7
 _FONTE_PROPRIEDADES = 8
+_VERDE, _VERDE_CLARO, _CINZA = "#093D30", "#EEF5F1", "#5C6C65"
 _FONTE_QUADRO = 8
 _FONTE_ESCALA = 9
 _FONTE_GRADE = 7
@@ -71,33 +81,38 @@ _FONTE_GRADE = 7
 MAPA_X, MAPA_Y, MAPA_LARGURA, MAPA_ALTURA = 10, 25, 200, 122
 
 
-def _formatar(label: QgsLayoutItemLabel, tamanho: float) -> None:
+def _formatar(label: QgsLayoutItemLabel, tamanho: float, cor: str | None = None) -> None:
     formato = QgsTextFormat()
     formato.setFont(QFont("DejaVu Sans"))
     formato.setSize(tamanho)
+    if cor:
+        formato.setColor(QColor(cor))
     label.setTextFormat(formato)
     label.adjustSizeToText()
 
 
-def _label(layout: QgsPrintLayout, texto: str, tamanho: float, x: float, y: float) -> QgsLayoutItemLabel:
+def _label(
+    layout: QgsPrintLayout, texto: str, tamanho: float, x: float, y: float, cor: str | None = None
+) -> QgsLayoutItemLabel:
     label = QgsLayoutItemLabel(layout)
     label.setText(texto_literal(texto))  # nunca avaliado como expressão QGIS
-    _formatar(label, tamanho)
+    _formatar(label, tamanho, cor)
     label.attemptMove(QgsLayoutPoint(x, y))
     layout.addLayoutItem(label)
     return label
 
 
 def _label_ajustado(
-    layout: QgsPrintLayout, texto: str, tamanho: float, x: float, y: float, altura_max: float
+    layout: QgsPrintLayout, texto: str, tamanho: float, x: float, y: float, altura_max: float,
+    largura: float = _CABECALHO_LARGURA, cor: str | None = None,
 ) -> QgsLayoutItemLabel:
     """Rótulo do cabeçalho: diminui a fonte até caber; no limite, quebra nas palavras."""
-    label = _label(layout, texto, tamanho, x, y)
-    while label.sizeWithUnits().width() > _CABECALHO_LARGURA and tamanho > _FONTE_MINIMA:
+    label = _label(layout, texto, tamanho, x, y, cor)
+    while label.sizeWithUnits().width() > largura and tamanho > _FONTE_MINIMA:
         tamanho -= 1
-        _formatar(label, tamanho)
-    if label.sizeWithUnits().width() > _CABECALHO_LARGURA:
-        label.attemptResize(QgsLayoutSize(_CABECALHO_LARGURA, altura_max))
+        _formatar(label, tamanho, cor)
+    if label.sizeWithUnits().width() > largura:
+        label.attemptResize(QgsLayoutSize(largura, altura_max))
     return label
 
 
@@ -124,23 +139,27 @@ def _simbolo(prancha: Prancha) -> QgsFillSymbol:
     })
 
 
-def _legenda(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> None:
-    _label(layout, "Legenda", 9, x, y)
+def _amostra(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> None:
     amostra = QgsLayoutItemShape(layout)
     amostra.setShapeType(QgsLayoutItemShape.Shape.Rectangle)
     amostra.setSymbol(_simbolo(prancha))
-    amostra.attemptMove(QgsLayoutPoint(x, y + 7))
+    amostra.attemptMove(QgsLayoutPoint(x, y))
     amostra.attemptResize(QgsLayoutSize(8, 5))
     layout.addLayoutItem(amostra)
-    _label(layout, "Limite do imóvel", 8, x + 11, y + 7)
+    _label(layout, "Limite do imóvel", 8, x + 11, y)
 
 
-def _logo(layout: QgsPrintLayout, logo: Path) -> None:
+def _legenda(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> None:
+    _label(layout, "Legenda", 9, x, y)
+    _amostra(layout, prancha, x, y + 7)
+
+
+def _logo(layout: QgsPrintLayout, logo: Path, posicao: tuple[float, float] = _LOGO_POSICAO) -> None:
     figura = QgsLayoutItemPicture(layout)
     figura.setPicturePath(str(logo), Qgis.PictureFormat.Raster)
     figura.setResizeMode(QgsLayoutItemPicture.ResizeMode.Zoom)  # cabe no quadro sem distorcer
     figura.setPictureAnchor(QgsLayoutItem.ReferencePoint.UpperRight)
-    figura.attemptMove(QgsLayoutPoint(*_LOGO_POSICAO))
+    figura.attemptMove(QgsLayoutPoint(*posicao))
     figura.attemptResize(QgsLayoutSize(*_LOGO_TAMANHO))
     layout.addLayoutItem(figura)
 
@@ -197,6 +216,156 @@ def _tabela_vertices(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
         _label(layout, aviso, _FONTE_TABELA, TABELA_X, fim + 1)
 
 
+def _norte(layout: QgsPrintLayout, mapa: QgsLayoutItemMap, caixa: Caixa, cor: str | None = None) -> None:
+    seta = QgsLayoutItemPicture(layout)
+    seta.setPicturePath(QgsSymbolLayerUtils.svgSymbolNameToPath(_SETA_NORTE, QgsPathResolver()))
+    seta.setLinkedMap(mapa)
+    if cor:
+        seta.setSvgFillColor(QColor(cor))  # sem cor, o "N" sai branco sobre branco
+    seta.attemptMove(QgsLayoutPoint(*caixa[:2]))
+    seta.attemptResize(QgsLayoutSize(*caixa[2:]))
+    layout.addLayoutItem(seta)
+
+
+def _barra_de_escala(
+    layout: QgsPrintLayout, mapa: QgsLayoutItemMap, x: float, y: float, larguras: tuple[float, float],
+    segmentos: int = 4, fonte: float | None = None,
+) -> QgsLayoutItemScaleBar:
+    escala = QgsLayoutItemScaleBar(layout)
+    escala.setStyle("Single Box")
+    escala.setLinkedMap(mapa)
+    escala.applyDefaultSize()
+    if fonte:
+        formato = QgsTextFormat()
+        formato.setFont(QFont("DejaVu Sans"))
+        formato.setSize(fonte)
+        escala.setTextFormat(formato)
+        escala.setHeight(2)
+    # FitWidth depois do tamanho padrão: mantém a barra legível de lotes de 1 m² a 100 000 ha.
+    escala.setNumberOfSegmentsLeft(0)
+    escala.setSegmentSizeMode(Qgis.ScaleBarSegmentSizeMode.FitWidth)
+    # Menos segmentos quando os números não cabem entre as marcas (ex.: "0 100200300400 m").
+    for tentativa in range(segmentos, 1, -1):
+        escala.setNumberOfSegments(tentativa)
+        # O QGIS só recalcula o segmento do FitWidth quando as larguras são definidas.
+        escala.setMinimumBarWidth(larguras[0])
+        escala.setMaximumBarWidth(larguras[1])
+        escala.update()
+        if _numeros_da_escala_cabem(escala, tentativa):
+            break
+    escala.attemptMove(QgsLayoutPoint(x, y))
+    layout.addLayoutItem(escala)
+    return escala
+
+
+_FOLGA_ESCALA_MM = 1.5  # espaço em branco mínimo entre dois números vizinhos da barra
+
+
+def _numeros_da_escala_cabem(escala: QgsLayoutItemScaleBar, segmentos: int) -> bool:
+    """Cada número fica centrado na sua marca: o maior deles mais a folga cabe em um segmento."""
+    contexto = QgsRenderContext()
+    contexto.setScaleFactor(1)  # unidades do pintor = mm
+    contexto_numerico = QgsNumericFormatContext()
+    formato = escala.numericFormat()
+    textos = [formato.formatDouble(i * escala.unitsPerSegment(), contexto_numerico) for i in range(segmentos + 1)]
+    maior = max(QgsTextRenderer.textWidth(contexto, escala.textFormat(), [t]) for t in textos)
+    # Mapa em UTM (metros): 1 mm do papel vale escala/1000 metros.
+    metros_por_mm = escala.linkedMap().scale() / 1000
+    segmento_mm = escala.unitsPerSegment() * escala.mapUnitsPerScaleBarUnit() / metros_por_mm
+    return segmento_mm >= maior + _FOLGA_ESCALA_MM
+
+
+def _retangulo(layout: QgsPrintLayout, caixa: Caixa, fundo: str, contorno: str | None) -> None:
+    forma = QgsLayoutItemShape(layout)
+    forma.setShapeType(QgsLayoutItemShape.Shape.Rectangle)
+    forma.setSymbol(QgsFillSymbol.createSimple({
+        "color": fundo, "outline_color": contorno or fundo, "outline_width": "0.25", "outline_width_unit": "MM",
+        "outline_style": "solid" if contorno else "no",
+    }))
+    forma.attemptMove(QgsLayoutPoint(*caixa[:2]))
+    forma.attemptResize(QgsLayoutSize(*caixa[2:]))
+    layout.addLayoutItem(forma)
+
+
+def _quadro(layout: QgsPrintLayout, moldura: Moldura, caixa: Caixa, titulo: str) -> Caixa:
+    """Desenha o quadro com o título e devolve a área livre dentro dele."""
+    x, y, largura, altura = caixa
+    _retangulo(layout, caixa, _VERDE_CLARO if moldura.moderna else "#FFFFFF", None if moldura.moderna else "#000000")
+    _label(layout, titulo, 9, x + 2, y + 1.5, _VERDE if moldura.moderna else None)
+    return x + 2, y + 7.5, largura - 4, altura - 9
+
+
+def _linhas_no_quadro(layout: QgsPrintLayout, area: Caixa, linhas: list[str]) -> None:
+    for indice, linha in enumerate(linhas):
+        _label(layout, cortar_para_caber(layout, linha, _FONTE_PROPRIEDADES, area[2]), _FONTE_PROPRIEDADES,
+               area[0], area[1] + indice * 4.5)
+
+
+def _tabela_no_quadro(layout: QgsPrintLayout, area: Caixa, summary: ParcelSummary) -> None:
+    """Tabela completa se couber na largura; em coluna estreita, só as coordenadas. O resto fica no memorial."""
+    x, y, largura, altura = area
+    cabecalho, linhas = _CABECALHO_TABELA, _linhas_tabela(summary)
+    if medir(layout, "\n".join(cabecalho + linhas), _FONTE_TABELA)[0] > largura:
+        cabecalho = ["Vértice        E (m)              N (m)"]
+        linhas = [f"{v.id:<8} {v.e:>12.2f} {v.n:>14.2f}" for v in summary.vertices]
+    exibidas = linhas_que_cabem(layout, cabecalho, linhas, _FONTE_TABELA, altura)
+    aviso = ""
+    if exibidas < len(linhas):
+        def quebrado(k: int) -> str:
+            return "\n".join(quebrar_por_largura(layout, _aviso_tabela(k, len(linhas)), _FONTE_TABELA, largura))
+
+        altura -= medir(layout, quebrado(len(linhas)), _FONTE_TABELA)[1] + 1
+        exibidas = linhas_que_cabem(layout, cabecalho, linhas, _FONTE_TABELA, altura)
+        aviso = quebrado(exibidas)
+    tabela = _label(layout, "\n".join(cabecalho + linhas[:exibidas]), _FONTE_TABELA, x, y)
+    if aviso:
+        _label(layout, aviso, _FONTE_TABELA, x, y + tabela.sizeWithUnits().height() + 1, _CINZA)
+
+
+def _orientacao_no_quadro(layout: QgsPrintLayout, area: Caixa, mapa: QgsLayoutItemMap) -> None:
+    x, y, largura, altura = area
+    texto = f"Escala 1:{mapa.scale():,.0f}".replace(",", ".")
+    if altura >= 40:  # quadro alto: norte em cima, escala embaixo
+        _norte(layout, mapa, (x + largura / 2 - 8, y, 16, 20), "#000000")
+        _label(layout, texto, _FONTE_PROPRIEDADES, x, y + 23)
+        x_barra, y_barra = x, y + 29
+    else:
+        _norte(layout, mapa, (x, y + 1, 14, 17), "#000000")
+        _label(layout, texto, _FONTE_PROPRIEDADES, x + 17, y)
+        x_barra, y_barra = x + 17, y + 6
+    maxima = x + largura - x_barra - 10  # folga do último número, centrado no fim da barra
+    _barra_de_escala(layout, mapa, x_barra, y_barra, (maxima * 0.45, maxima), segmentos=2, fonte=7)
+
+
+def _montar_moldura(
+    layout: QgsPrintLayout, mapa: QgsLayoutItemMap, moldura: Moldura, summary: ParcelSummary, title: str,
+    prancha: Prancha, logo: Path | None,
+) -> None:
+    direita = moldura.pagina[0] - 8
+    largura = direita - 8 - (_LOGO_TAMANHO[0] + 4 if logo else 0)
+    recuo, cor = 0, None
+    if moldura.moderna:
+        _retangulo(layout, (8, 6, largura, 18), _VERDE, None)
+        recuo, cor = 4, "#FFFFFF"
+    _label_ajustado(layout, title, 16, 8 + recuo, 8, 8.5, largura - 2 * recuo, cor)
+    if prancha.responsavel:
+        _label_ajustado(layout, f"Responsável técnico: {prancha.responsavel}", 9, 8 + recuo, 17, 6.5, largura - 2 * recuo, cor)
+    if logo is not None:
+        _logo(layout, logo, (direita - _LOGO_TAMANHO[0], 6))
+
+    _linhas_no_quadro(layout, _quadro(layout, moldura, moldura.imovel, "Dados do imóvel"),
+                      _metadata_lines(summary.properties) or ["Não informados no arquivo."])
+    vertices = f"Vértices: {len(summary.vertices)}" + ("" if moldura.tabela else " (lista no memorial)")
+    _linhas_no_quadro(layout, _quadro(layout, moldura, moldura.tecnico, "Dados técnicos"), [
+        f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", f"Área: {summary.area_ha:.4f} ha",
+        f"Perímetro: {summary.perimetro_m:.2f} m", vertices,
+    ])
+    area = _quadro(layout, moldura, moldura.legenda, "Legenda")
+    _retangulo(layout, (area[0], area[1], 8, 5), "#FFFFFF", None)  # mesma cor do mapa, também em quadro colorido
+    _amostra(layout, prancha, area[0], area[1])
+    _orientacao_no_quadro(layout, _quadro(layout, moldura, moldura.orientacao, "Norte e escala"), mapa)
+    if moldura.tabela:
+        _tabela_no_quadro(layout, _quadro(layout, moldura, moldura.tabela, "Tabela de vértices"), summary)
 def _quadro_coordenadas(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
     """SRC completo, centroide em GMS e UTM e a fonte da geometria, na base da faixa inferior."""
     fuso, hemisferio = fuso_utm(summary.epsg)
@@ -395,9 +564,15 @@ def montar_mapa(
 
     layout = QgsPrintLayout(project)
     layout.initializeDefaults()
-    layout.pageCollection().page(0).setPageSize("A4", QgsLayoutItemPage.Orientation.Landscape)
+    moldura = MOLDURAS.get(prancha.legenda)
+    retrato = moldura is not None and moldura.pagina[0] < moldura.pagina[1]
+    orientacao = QgsLayoutItemPage.Orientation
+    layout.pageCollection().page(0).setPageSize("A4", orientacao.Portrait if retrato else orientacao.Landscape)
 
     mapa = QgsLayoutItemMap(layout)
+    x, y, largura, altura = moldura.mapa if moldura else (10, 25, 200, 125)
+    mapa.attemptMove(QgsLayoutPoint(x, y))
+    mapa.attemptResize(QgsLayoutSize(largura, altura))
     mapa.attemptMove(QgsLayoutPoint(MAPA_X, MAPA_Y))
     mapa.attemptResize(QgsLayoutSize(MAPA_LARGURA, MAPA_ALTURA))
     mapa.setCrs(layer.crs())
@@ -409,6 +584,12 @@ def montar_mapa(
     mapa.setScale(denominador_legivel(mapa.scale()))
     mapa.setFrameEnabled(True)
     layout.addLayoutItem(mapa)
+    if moldura:
+        # Escala redonda (dois algarismos), sempre para cima: o polígono continua inteiro no quadro.
+        passo = 10 ** max(0, math.floor(math.log10(mapa.scale())) - 1)
+        mapa.setScale(math.ceil(mapa.scale() / passo) * passo)
+        _montar_moldura(layout, mapa, moldura, summary, title, prancha, logo)
+        return project, layout
     _grade_gms(layout, mapa)
 
     _label_ajustado(layout, title, 18, 10, 8, altura_max=8.5)
@@ -432,6 +613,8 @@ def montar_mapa(
         120,
     )
 
+    _norte(layout, mapa, (240, 25, 20, 25))
+    escala = _barra_de_escala(layout, mapa, 218, 155, (30, 60))
     _rosa_dos_ventos(layout, mapa)
 
     escala = QgsLayoutItemScaleBar(layout)
