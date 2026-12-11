@@ -138,19 +138,49 @@ def _simbolo(prancha: Prancha) -> QgsFillSymbol:
     })
 
 
-def _amostra(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> None:
+def _amostra(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> list[QgsLayoutItem]:
     amostra = QgsLayoutItemShape(layout)
     amostra.setShapeType(QgsLayoutItemShape.Shape.Rectangle)
     amostra.setSymbol(_simbolo(prancha))
     amostra.attemptMove(QgsLayoutPoint(x, y))
     amostra.attemptResize(QgsLayoutSize(8, 5))
     layout.addLayoutItem(amostra)
-    _label(layout, "Limite do imóvel", 8, x + 11, y)
+    return [amostra, _label(layout, "Limite do imóvel", 8, x + 11, y)]
 
 
-def _legenda(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> None:
-    _label(layout, "Legenda", 9, x, y)
-    _amostra(layout, prancha, x, y + 7)
+def _legenda(layout: QgsPrintLayout, prancha: Prancha, x: float, y: float) -> list[QgsLayoutItem]:
+    return [_label(layout, "Legenda", 9, x, y), *_amostra(layout, prancha, x, y + 7)]
+
+
+# Bordas dos quadros dos três layouts originais: só contorno, a 1,5 mm do conteúdo. O id começa com
+# "Moldura" porque, como a moldura dupla, é enfeite: não conta como elemento que ocupa a folha.
+_FOLGA_QUADRO = 1.5
+_COLUNA_QUADROS = (COLUNA_DIREITA[0] - 3, COLUNA_DIREITA[1] + 3)  # quadros da coluna direita com a mesma largura
+_BASE_QUADROS = LIMITE_INFERIOR - 0.5  # base comum da tabela e do quadro de coordenadas
+
+
+def _borda(
+    layout: QgsPrintLayout, nome: str, itens: list[QgsLayoutItem], *,
+    x0: float | None = None, x1: float | None = None, y1: float | None = None,
+) -> None:
+    """Contorno em volta dos itens; x0, x1 e y1 fixam um lado (colunas alinhadas, base comum)."""
+    caixas = [(i.positionWithUnits().x(), i.positionWithUnits().y(),
+               i.positionWithUnits().x() + i.sizeWithUnits().width(),
+               i.positionWithUnits().y() + i.sizeWithUnits().height()) for i in itens]
+    esquerda = x0 if x0 is not None else min(c[0] for c in caixas) - _FOLGA_QUADRO
+    direita = x1 if x1 is not None else max(c[2] for c in caixas) + _FOLGA_QUADRO
+    topo = min(c[1] for c in caixas) - _FOLGA_QUADRO
+    base = y1 if y1 is not None else max(c[3] for c in caixas) + _FOLGA_QUADRO
+    forma = QgsLayoutItemShape(layout)
+    forma.setId(f"Moldura do quadro: {nome}")
+    forma.setShapeType(QgsLayoutItemShape.Shape.Rectangle)
+    forma.setSymbol(QgsFillSymbol.createSimple({
+        "color": "0,0,0,0", "outline_color": "0,0,0,255", "outline_width": "0.25", "outline_width_unit": "MM",
+        "joinstyle": "miter",
+    }))
+    forma.attemptMove(QgsLayoutPoint(esquerda, topo))
+    forma.attemptResize(QgsLayoutSize(direita - esquerda, base - topo))
+    layout.addLayoutItem(forma)
 
 
 def _logo(layout: QgsPrintLayout, logo: Path, posicao: tuple[float, float] = _LOGO_POSICAO) -> None:
@@ -198,10 +228,10 @@ def _aviso_tabela(exibidas: int, total: int) -> str:
     return f"Exibidos {exibidas} de {total} vértices. Demais vértices no memorial descritivo."
 
 
-def _tabela_vertices(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
-    """Só as linhas que cabem até LIMITE_INFERIOR; as demais ficam no memorial, com aviso."""
+def _tabela_vertices(layout: QgsPrintLayout, summary: ParcelSummary) -> list[QgsLayoutItem]:
+    """Só as linhas que cabem até a borda do quadro (dentro de LIMITE_INFERIOR); as demais ficam no memorial."""
     linhas = _linhas_tabela(summary)
-    altura = LIMITE_INFERIOR - TABELA_Y
+    altura = _BASE_QUADROS - _FOLGA_QUADRO - TABELA_Y
     exibidas = linhas_que_cabem(layout, _CABECALHO_TABELA, linhas, _FONTE_TABELA, altura)
     aviso = None
     if exibidas < len(linhas):
@@ -210,9 +240,11 @@ def _tabela_vertices(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
         exibidas = linhas_que_cabem(layout, _CABECALHO_TABELA, linhas, _FONTE_TABELA, altura)
         aviso = _aviso_tabela(exibidas, len(linhas))
     tabela = _label(layout, "\n".join(_CABECALHO_TABELA + linhas[:exibidas]), _FONTE_TABELA, TABELA_X, TABELA_Y)
+    itens = [tabela]
     if aviso:
         fim = tabela.positionWithUnits().y() + tabela.sizeWithUnits().height()
-        _label(layout, aviso, _FONTE_TABELA, TABELA_X, fim + 1)
+        itens.append(_label(layout, aviso, _FONTE_TABELA, TABELA_X, fim + 1))
+    return itens
 
 
 def _norte(layout: QgsPrintLayout, mapa: QgsLayoutItemMap, caixa: Caixa, cor: str | None = None) -> None:
@@ -377,7 +409,7 @@ def _montar_moldura(
         _tabela_no_quadro(layout, _quadro(layout, moldura, moldura.tabela, "Tabela de vértices"), summary)
 
 
-def _quadro_coordenadas(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
+def _quadro_coordenadas(layout: QgsPrintLayout, summary: ParcelSummary) -> QgsLayoutItemLabel:
     """SRC completo, centroide em GMS e UTM e a fonte da geometria, na base da faixa inferior."""
     fuso, hemisferio = fuso_utm(summary.epsg)
     lon, lat = summary.centroide_geo
@@ -395,6 +427,7 @@ def _quadro_coordenadas(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
     ])
     quadro = _label(layout, texto, _FONTE_QUADRO, QUADRO_X, FAIXA_INFERIOR[2])
     quadro.attemptMove(QgsLayoutPoint(QUADRO_X, QUADRO_BASE - quadro.sizeWithUnits().height()))
+    return quadro
 
 
 def _rotulos_grade(layout: QgsPrintLayout, mapa: QgsLayoutItemMap, intervalo: float) -> list[tuple[str, float, str]]:
@@ -520,7 +553,7 @@ def _moldura_cartografica(layout: QgsPrintLayout) -> None:
         layout.addLayoutItem(moldura)
 
 
-def _rosa_dos_ventos(layout: QgsPrintLayout, mapa: QgsLayoutItemMap) -> None:
+def _rosa_dos_ventos(layout: QgsPrintLayout, mapa: QgsLayoutItemMap) -> list[QgsLayoutItem]:
     """Rosa dos ventos vinculada ao mapa, com N (negrito), S, L e O em volta.
 
     O mapa é sempre norte para cima, então as letras (rótulos fixos) ficam coerentes com o giro da figura.
@@ -532,6 +565,7 @@ def _rosa_dos_ventos(layout: QgsPrintLayout, mapa: QgsLayoutItemMap) -> None:
     rosa.attemptResize(QgsLayoutSize(_ROSA_LADO, _ROSA_LADO))
     layout.addLayoutItem(rosa)
     cx, cy = _ROSA_X + _ROSA_LADO / 2, _ROSA_Y + _ROSA_LADO / 2
+    itens = [rosa]
     for letra in ("N", "S", "L", "O"):
         rotulo = _label(layout, letra, _FONTE_ROSA, 0, 0)
         if letra == "N":
@@ -549,6 +583,8 @@ def _rosa_dos_ventos(layout: QgsPrintLayout, mapa: QgsLayoutItemMap) -> None:
             "O": (_ROSA_X - largura, cy - altura / 2),
         }[letra]
         rotulo.attemptMove(QgsLayoutPoint(x, y))
+        itens.append(rotulo)
+    return itens
 
 
 def montar_mapa(
@@ -605,11 +641,12 @@ def montar_mapa(
     if logo is not None:
         _logo(layout, logo)
     largura_coluna = COLUNA_DIREITA[1] - COLUNA_DIREITA[0]
+    dados = []
     for indice, texto in enumerate(_metadata_lines(summary.properties)):
         # Valor longo do GeoJSON é cortado só aqui; inteiro no memorial e no resultado.json.
         texto = cortar_para_caber(layout, texto, _FONTE_PROPRIEDADES, largura_coluna)
-        _label(layout, texto, _FONTE_PROPRIEDADES, COLUNA_DIREITA[0], 68 + indice * 8)
-    _label(
+        dados.append(_label(layout, texto, _FONTE_PROPRIEDADES, COLUNA_DIREITA[0], 68 + indice * 8))
+    dados.append(_label(
         layout,
         f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}\n"
         f"Área: {summary.area_ha:.4f} ha\n"
@@ -618,26 +655,40 @@ def montar_mapa(
         10,
         218,
         120,
-    )
+    ))
 
-    _rosa_dos_ventos(layout, mapa)
+    norte = _rosa_dos_ventos(layout, mapa)
 
-    # Barra entre 30 e 60 mm, em m ou km e com os números separados (ver _barra_de_escala).
-    escala = _barra_de_escala(layout, mapa, 218, 155, (30, 60))
+    # Barra em m ou km e com os números separados (ver _barra_de_escala).
+    escala = _barra_de_escala(layout, mapa, 218, 155, (25, 50))  # até 50 mm: a unidade ("m", "km") cabe no quadro
     # Logo acima da barra, no vão entre o resumo (termina em y ≈ 137) e a escala gráfica.
     numerica = _label(layout, f"Escala numérica: {formatar_escala(round(mapa.scale()))}", _FONTE_ESCALA,
                       COLUNA_DIREITA[0], 0)
     numerica.attemptMove(QgsLayoutPoint(COLUNA_DIREITA[0], 153 - numerica.sizeWithUnits().height()))
 
-    _label(layout, "Tabela de vértices", 9, 10, 153)
-    _tabela_vertices(layout, summary)
-    _quadro_coordenadas(layout, summary)
+    tabela = [_label(layout, "Tabela de vértices", 9, 10, 153), *_tabela_vertices(layout, summary)]
+    coordenadas = _quadro_coordenadas(layout, summary)
+    legenda = []
     if prancha.legenda == "lateral":
-        _legenda(layout, prancha, COLUNA_DIREITA[0], escala.positionWithUnits().y() + escala.sizeWithUnits().height() + 5)
+        legenda = _legenda(layout, prancha, COLUNA_DIREITA[0],
+                           escala.positionWithUnits().y() + escala.sizeWithUnits().height() + 5)
     elif prancha.legenda == "inferior":
         # Faixa abaixo do mapa, à direita da tabela (que nunca passa de x = 112).
-        _legenda(layout, prancha, FAIXA_INFERIOR[0] + 3, FAIXA_INFERIOR[2] + 2)
+        legenda = _legenda(layout, prancha, FAIXA_INFERIOR[0] + 3, FAIXA_INFERIOR[2] + 2)
     _autoria(layout)
+
+    # Cada bloco no seu quadro. Coluna direita: todos com a mesma largura. Faixa de baixo: base comum.
+    coluna = dict(x0=_COLUNA_QUADROS[0], x1=_COLUNA_QUADROS[1])
+    _borda(layout, "Norte", norte, **coluna)
+    _borda(layout, "Dados do imóvel", dados, **coluna)
+    _borda(layout, "Escala", [numerica, escala], **coluna)
+    _borda(layout, "Tabela de vértices", tabela, y1=_BASE_QUADROS)
+    faixa = coordenadas.positionWithUnits().x() + coordenadas.sizeWithUnits().width() + _FOLGA_QUADRO
+    _borda(layout, "Coordenadas", [coordenadas], x1=faixa, y1=_BASE_QUADROS)
+    if prancha.legenda == "lateral":
+        _borda(layout, "Legenda", legenda, **coluna)
+    elif prancha.legenda == "inferior":
+        _borda(layout, "Legenda", legenda, x1=faixa)
     _moldura_cartografica(layout)
     return project, layout
 
