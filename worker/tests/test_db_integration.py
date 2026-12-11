@@ -66,3 +66,17 @@ def test_prancha_ida_e_volta_no_jsonb(usuario_temporario):
     finally:
         with db.connect() as conn, conn.cursor() as cur:
             cur.execute("DELETE FROM jobs WHERE id IN (%s, %s)", (com, sem))
+
+
+def test_foto_de_perfil_grava_le_e_remove(usuario_temporario):
+    from datetime import datetime, timezone
+
+    agora = datetime(2026, 11, 6, 12, 0, tzinfo=timezone.utc)
+    assert db.get_avatar(usuario_temporario) is None
+    assert db.get_avatar_updated_at(usuario_temporario) is None
+    db.set_avatar(usuario_temporario, b"\x89PNG-teste", agora)
+    assert db.get_avatar(usuario_temporario) == {"png": b"\x89PNG-teste", "updated_at": agora}
+    assert db.get_avatar_updated_at(usuario_temporario) == agora
+    db.set_avatar(usuario_temporario, None, agora)
+    assert db.get_avatar(usuario_temporario) is None
+    assert db.get_avatar_updated_at(usuario_temporario) is None
