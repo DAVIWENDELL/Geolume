@@ -20,7 +20,7 @@ test.afterAll(async ({ request }) => {
 });
 
 test("clicar no perfil abre o menu; Esc fecha e devolve o foco ao botão", async ({ page }) => {
-  const botao = page.getByTestId("perfil-botao");
+  const botao = page.getByTestId("perfil");
   const menu = page.getByTestId("perfil-menu");
   await expect(menu).toBeHidden();
   await botao.click();
@@ -37,22 +37,22 @@ test("clicar no perfil abre o menu; Esc fecha e devolve o foco ao botão", async
 });
 
 test("clicar fora fecha o menu", async ({ page }) => {
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await expect(page.getByTestId("perfil-menu")).toBeVisible();
-  await page.locator(".topbar-logo").click(); // fora do menu também no celular, onde ele cobre a largura da tela
+  await page.locator(".topo-logo").click(); // fora do menu também no celular, onde ele cobre a largura da tela
   await expect(page.getByTestId("perfil-menu")).toBeHidden();
 });
 
 test("tamanho do texto, alto contraste e foco visível valem na hora e continuam após recarregar", async ({ page }) => {
   const html = page.locator("html");
   const fonteDoCorpo = () => page.evaluate(() => getComputedStyle(document.body).fontSize);
-  expect(await fonteDoCorpo()).toBe("15px");
+  expect(await fonteDoCorpo()).toBe("14px"); // --t-md do editor (0,875rem)
 
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await page.getByTestId("perfil-texto-130").click(); // A muito grande
   await expect(page.getByTestId("perfil-texto-130")).toBeChecked();
   await expect(html).toHaveAttribute("data-texto", "130");
-  expect(await fonteDoCorpo()).toBe("19.5px");
+  expect(await fonteDoCorpo()).toBe("18.2px"); // 130 % de 14 px
 
   await page.getByRole("switch", { name: /Alto contraste/ }).click();
   await expect(html).toHaveAttribute("data-contraste", "alto");
@@ -64,7 +64,7 @@ test("tamanho do texto, alto contraste e foco visível valem na hora e continuam
   await expect(html).toHaveAttribute("data-texto", "130");
   await expect(html).toHaveAttribute("data-contraste", "alto");
   await expect(html).toHaveAttribute("data-foco", "visivel");
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await expect(page.getByTestId("perfil-texto-130")).toBeChecked();
   await expect(page.getByTestId("perfil-contraste")).toBeChecked();
   await expect(page.getByTestId("perfil-foco")).toBeChecked();
@@ -75,13 +75,13 @@ test("tamanho do texto, alto contraste e foco visível valem na hora e continuam
   await expect(html).not.toHaveAttribute("data-texto", /.*/);
   await expect(html).not.toHaveAttribute("data-contraste", /.*/);
   await expect(html).not.toHaveAttribute("data-foco", /.*/);
-  expect(await fonteDoCorpo()).toBe("15px");
+  expect(await fonteDoCorpo()).toBe("14px");
 });
 
 test("trocar a foto mostra a imagem no botão e no menu, continua após recarregar e pode ser removida", async ({ page }) => {
   const fotos = page.locator("[data-perfil-foto]");
   await expect(fotos.first()).toBeHidden();
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await expect(page.getByTestId("perfil-foto-remover")).toBeHidden();
 
   await page.getByTestId("perfil-input-foto").setInputFiles({ name: "eu.png", mimeType: "image/png", buffer: PNG });
@@ -96,7 +96,7 @@ test("trocar a foto mostra a imagem no botão e no menu, continua após recarreg
   await expect(page.getByTestId("app")).toBeVisible();
   await expect.poll(() => fotos.first().evaluate((img) => img.naturalWidth)).toBe(256);
 
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await page.getByTestId("perfil-foto-remover").click();
   await expect(page.getByTestId("perfil-mensagem")).toHaveText("Foto removida.");
   await expect(fotos.first()).toBeHidden();
@@ -107,14 +107,14 @@ test("trocar a foto mostra a imagem no botão e no menu, continua após recarreg
 test("arquivo que não é PNG/JPEG é recusado no navegador, sem envio", async ({ page }) => {
   let enviou = false;
   page.on("request", (req) => { if (req.method() === "POST" && req.url().endsWith("/auth/me/avatar")) enviou = true; });
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await page.getByTestId("perfil-input-foto").setInputFiles({ name: "eu.gif", mimeType: "image/gif", buffer: Buffer.from("GIF89a") });
   await expect(page.getByTestId("perfil-mensagem")).toHaveText("A foto deve ser PNG ou JPEG.");
   expect(enviou).toBe(false);
 });
 
 test("imagem falsa com extensão .png é recusada pelo servidor", async ({ page }) => {
-  await page.getByTestId("perfil-botao").click();
+  await page.getByTestId("perfil").click();
   await page.getByTestId("perfil-input-foto").setInputFiles({ name: "falsa.png", mimeType: "image/png", buffer: Buffer.from("<svg onload=alert(1)>") });
   await expect(page.getByTestId("perfil-mensagem")).toHaveText(
     "Não foi possível trocar a foto: Foto deve ser uma imagem PNG ou JPEG válida.");

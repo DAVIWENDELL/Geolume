@@ -677,17 +677,5 @@ def _open_validated(caminho: Path):
     return arquivo
 
 
-class WebSemCacheVelho(StaticFiles):
-    """Arquivos da interface com `Cache-Control: no-cache`: o navegador guarda, mas confere o ETag
-    a cada uso. Sem o cabeçalho ele reaproveitava o CSS antigo por conta própria e misturava com o
-    HTML novo (folha quebrada depois de uma atualização)."""
-
-    def file_response(self, *args, **kwargs):
-        resposta = super().file_response(*args, **kwargs)
-        resposta.headers["Cache-Control"] = "no-cache"
-        return resposta
-
-
-app.mount("/", WebSemCacheVelho(directory="/app/web", html=True), name="web")
 app.mount("/", WebEstatico(directory="/app/web", html=True), name="web")
 

@@ -29,12 +29,10 @@ FastAPI/Celery ◄────────────── Redis
 - `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas, foto de perfil e arquivos estáticos (`web_estatico.py`, com `Cache-Control: no-cache`).
 - `worker/avatar.py`: validação e normalização da foto de perfil (PNG 256 px, guardada em `users.avatar_png`).
 - `worker/web/`: HTML/CSS/JavaScript sem etapa de build.
-- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização e personalização da prancha.
+- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização, personalização da prancha e perfil (`perfil.js`: foto e preferências de acessibilidade no `localStorage`).
 - `worker/web/js/shell.js`: moldura do editor (painéis, abas, menus, avisos), sem conhecer API nem jobs.
 - `worker/web/tokens.css`: tokens visuais; `styles.css` os consome.
 - `worker/web/vendor/`: Leaflet 1.9.4, fonte Inter 5.3.1 e ícones Lucide 1.89.0, todos locais.
-- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização, personalização da prancha e menu do perfil (`perfil.js`: foto e preferências de acessibilidade no `localStorage`).
-- `worker/web/vendor/leaflet/`: Leaflet 1.9.4 local.
 
 A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` é público; a documentação OpenAPI pública está desativada.
 

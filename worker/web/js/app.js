@@ -16,7 +16,6 @@ import {
   summarize,
   validateUpload,
 } from "./model.js";
-import { etapaArquivo, historicoVisivel, isCurrent, mensagemErro, motivoProcessar, isTerminal, normalizeStatus, summarize, validateUpload } from "./model.js";
 import { aplicarPreferencias, lerPreferencias, salvarPreferencias, validarFoto } from "./perfil.js";
 import { createPoller } from "./poller.js";
 import {
@@ -45,7 +44,6 @@ import {
   renderDocumento,
   renderEstiloCards,
   renderHealth,
-  renderHistoricoVisivel,
   renderJobs,
   renderLayoutCards,
   renderMapTools,
@@ -83,7 +81,6 @@ const ui = {
   fileRemove: $("upload-remove"),
   folha: document.querySelector("[data-folha]"),
   soApp: document.querySelectorAll("[data-so-app]"), // barra superior, editor e barra de status
-  perfilPapel: document.querySelector("[data-perfil-papel]"),
   poligono: $("polygon-button"),
   mapaBotoes: document.querySelectorAll("[data-mapa]"),
   zoom: $("zoom-valor"),
@@ -101,7 +98,6 @@ const ui = {
   jobsErrorText: document.querySelector("[data-jobs-error-text]"),
   jobsRetry: document.querySelector("[data-jobs-retry]"),
   refresh: $("jobs-refresh"),
-  jobsToggle: $("jobs-toggle"),
   preview: $("preview"),
   app: $("app"),
   login: $("login"),
@@ -113,7 +109,7 @@ const ui = {
   session: $("session"),
   logout: $("logout"),
   perfil: document.querySelector("[data-perfil]"),
-  perfilBotao: $("perfil-botao"),
+  perfilBotao: $("perfil"),
   perfilMenu: $("perfil-menu"),
   perfilTrocar: $("perfil-foto-trocar"),
   perfilRemover: $("perfil-foto-remover"),
@@ -121,7 +117,6 @@ const ui = {
   perfilMensagem: $("perfil-mensagem"),
   perfilContraste: $("perfil-contraste"),
   perfilFoco: $("perfil-foco"),
-  pranchaForm: $("prancha-form"),
   pranchaHead: $("prancha-head"),
   pranchaMessage: $("prancha-message"),
   pranchaLogo: $("prancha-input-logo"),
@@ -197,8 +192,6 @@ const state = {
   warning: null, // falha da última consulta do job selecionado
   jobPoller: null,
   jobsKey: null,
-  jobs: [], // última lista do histórico, na ordem das linhas
-  historicoExpandido: false, // "Ver mais" aberto
   preview: null, // { file, result } do arquivo selecionado, depois de lido
   previewGen: 0, // descarta leituras superadas por outro arquivo
   shapes: new Map(), // task_id -> { name, geometry, bounds } (envios desta sessão ou GET /input)
@@ -267,9 +260,6 @@ async function refreshJobs({ isStale }) {
         selectJob(job);
         shell.mostrarCentro();
       });
-      renderJobs(ui.jobsBody, jobs, state.selectedTaskId, (job) => selectJob(job));
-      state.jobs = jobs;
-      showHistorico();
     }
   } catch (err) {
     if (isStale()) return false;
@@ -279,11 +269,6 @@ async function refreshJobs({ isStale }) {
     throw err;
   }
   return true;
-}
-
-function showHistorico() {
-  const visivel = historicoVisivel(state.jobs, { expandido: state.historicoExpandido, selectedTaskId: state.selectedTaskId });
-  renderHistoricoVisivel(ui.jobsBody, ui.jobsToggle, visivel, state.historicoExpandido);
 }
 
 const listPoller = createPoller({ task: refreshJobs, interval: LIST_INTERVAL, maxInterval: MAX_INTERVAL });
@@ -342,7 +327,6 @@ function selectJob(raw) {
   state.job = toJob(raw);
   renderDetail(ui.detail, state.job);
   markSelectedRow(ui.jobsBody, state.selectedTaskId);
-  showHistorico();
   showPreview();
   loadInput(raw.task_id, state.job.input_filename);
   if (state.job.status === "completed") loadMetrics(raw.task_id);
@@ -814,7 +798,6 @@ document.querySelectorAll("[data-copy]").forEach((button) => {
 function start(user) {
   state.user = user;
   renderSession(ui.session, user);
-  ui.perfilPapel.textContent = user.role === "admin" ? "Administrador" : "Membro";
   renderMessage(ui.loginMessage, "");
   ui.login.hidden = true;
   for (const el of ui.soApp) el.hidden = false;
@@ -835,9 +818,6 @@ function signOut(message = "", kind = "error") {
   state.job = null;
   state.warning = null;
   state.jobsKey = null;
-  state.jobs = [];
-  state.historicoExpandido = false;
-  ui.jobsToggle.hidden = true;
   state.sending = false;
   state.shapes.clear();
   state.inputs.clear();
@@ -865,7 +845,6 @@ function signOut(message = "", kind = "error") {
   ui.perfilInput.value = "";
   renderMessage(ui.perfilMensagem, "");
   renderSession(ui.session, null);
-  ui.perfilPapel.textContent = "";
   for (const el of ui.soApp) el.hidden = true;
   ui.login.hidden = false;
   renderMessage(ui.loginMessage, message, message ? kind : undefined);
@@ -1019,24 +998,8 @@ mostrarPreferencias();
 
 // ---- Ciclo de vida ------------------------------------------------------
 
-// Alturas para o CSS: a barra fixa do topo (que quebra em duas linhas no celular) e a coluna do
-// mapa e resultado, que fixa no topo ou no fim dela conforme cabe na tela.
-const colTrabalho = document.querySelector(".col-trabalho");
-const topbar = document.querySelector(".topbar");
-if ("ResizeObserver" in window) {
-  const altura = (el, prop, alvo) => new ResizeObserver(() => {
-    alvo.style.setProperty(prop, `${Math.ceil(el.getBoundingClientRect().height)}px`);
-  }).observe(el);
-  if (topbar) altura(topbar, "--topbar-altura", document.documentElement);
-  if (colTrabalho) altura(colTrabalho, "--col-trabalho-altura", colTrabalho);
-}
-
 ui.refresh.addEventListener("click", reloadJobs);
 ui.jobsRetry.addEventListener("click", reloadJobs);
-ui.jobsToggle.addEventListener("click", () => {
-  state.historicoExpandido = !state.historicoExpandido;
-  showHistorico();
-});
 
 document.addEventListener("visibilitychange", () => {
   const pollers = [healthPoller, state.user && listPoller, state.jobPoller].filter(Boolean);

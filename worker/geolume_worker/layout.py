@@ -24,13 +24,11 @@ from qgis.core import (
     QgsLayoutSize,
     QgsNumericFormatContext,
     QgsPathResolver,
+    QgsPointXY,
     QgsPrintLayout,
     QgsProject,
     QgsRenderContext,
     QgsSymbolLayerUtils,
-    QgsPointXY,
-    QgsPrintLayout,
-    QgsProject,
     QgsTextFormat,
     QgsTextRenderer,
     QgsVectorLayer,
@@ -38,16 +36,17 @@ from qgis.core import (
 from qgis.PyQt.QtGui import QColor, QFont
 
 from geolume_worker.camadas import alfa8, estilo_por_id
+from geolume_worker.geometry import denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
 from geolume_worker.medida import cortar_para_caber, linhas_que_cabem, medir, quebrar_por_largura
 from geolume_worker.molduras import MOLDURAS, Caixa, Moldura
-from geolume_worker.geometry import denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
-from geolume_worker.medida import cortar_para_caber, linhas_que_cabem, medir
 from geolume_worker.prancha import Prancha
 from geolume_worker.processing import ParcelSummary
 from geolume_worker.texto import informado, texto_literal
 
 TITULO_PADRAO = "GeoLume — Mapa de Localização"
-# Rosa dos ventos: SVG próprio versionado no pacote (sem rede). Fica na coluna direita, entre o logo e o resumo.
+# Seta de norte das molduras (molduras.py): SVG que já vem com o QGIS.
+_SETA_NORTE = "arrows/NorthArrow_02.svg"
+# Rosa dos ventos (só nos três layouts originais): SVG próprio versionado no pacote (sem rede). Fica na coluna direita, entre o logo e o resumo.
 ROSA_DOS_VENTOS = Path(__file__).parent / "assets" / "rosa_dos_ventos.svg"
 _ROSA_X, _ROSA_Y, _ROSA_LADO = 238.5, 30, 28
 _FONTE_ROSA = 9
@@ -241,18 +240,28 @@ def _barra_de_escala(
         formato.setSize(fonte)
         escala.setTextFormat(formato)
         escala.setHeight(2)
+    escala.setNumericFormat(_formato_numerico_pt())
     # FitWidth depois do tamanho padrão: mantém a barra legível de lotes de 1 m² a 100 000 ha.
     escala.setNumberOfSegmentsLeft(0)
     escala.setSegmentSizeMode(Qgis.ScaleBarSegmentSizeMode.FitWidth)
+
+    def ajustar(tentativas: range) -> None:
+        for tentativa in tentativas:
+            escala.setNumberOfSegments(tentativa)
+            # O QGIS só recalcula o segmento do FitWidth quando as larguras são definidas.
+            escala.setMinimumBarWidth(larguras[0])
+            escala.setMaximumBarWidth(larguras[1])
+            escala.update()
+            if _numeros_da_escala_cabem(escala, tentativa):
+                break
+
+    # Em metros, rótulos de 4+ dígitos se fundem ("1.2001.600" em 1:32.000): a partir de 1 000 m de barra, km.
+    ajustar(range(segmentos, segmentos - 1, -1))
+    if escala.unitsPerSegment() * escala.numberOfSegments() >= 1000:
+        escala.setUnits(Qgis.DistanceUnit.Kilometers)
+        escala.setUnitLabel("km")
     # Menos segmentos quando os números não cabem entre as marcas (ex.: "0 100200300400 m").
-    for tentativa in range(segmentos, 1, -1):
-        escala.setNumberOfSegments(tentativa)
-        # O QGIS só recalcula o segmento do FitWidth quando as larguras são definidas.
-        escala.setMinimumBarWidth(larguras[0])
-        escala.setMaximumBarWidth(larguras[1])
-        escala.update()
-        if _numeros_da_escala_cabem(escala, tentativa):
-            break
+    ajustar(range(segmentos, 1, -1))
     escala.attemptMove(QgsLayoutPoint(x, y))
     layout.addLayoutItem(escala)
     return escala
@@ -366,6 +375,8 @@ def _montar_moldura(
     _orientacao_no_quadro(layout, _quadro(layout, moldura, moldura.orientacao, "Norte e escala"), mapa)
     if moldura.tabela:
         _tabela_no_quadro(layout, _quadro(layout, moldura, moldura.tabela, "Tabela de vértices"), summary)
+
+
 def _quadro_coordenadas(layout: QgsPrintLayout, summary: ParcelSummary) -> None:
     """SRC completo, centroide em GMS e UTM e a fonte da geometria, na base da faixa inferior."""
     fuso, hemisferio = fuso_utm(summary.epsg)
@@ -570,11 +581,10 @@ def montar_mapa(
     layout.pageCollection().page(0).setPageSize("A4", orientacao.Portrait if retrato else orientacao.Landscape)
 
     mapa = QgsLayoutItemMap(layout)
-    x, y, largura, altura = moldura.mapa if moldura else (10, 25, 200, 125)
+    # Molduras: o quadro do mapa vem de molduras.py. Originais: área do Davi, 3 mm mais baixa para a grade.
+    x, y, largura, altura = moldura.mapa if moldura else (MAPA_X, MAPA_Y, MAPA_LARGURA, MAPA_ALTURA)
     mapa.attemptMove(QgsLayoutPoint(x, y))
     mapa.attemptResize(QgsLayoutSize(largura, altura))
-    mapa.attemptMove(QgsLayoutPoint(MAPA_X, MAPA_Y))
-    mapa.attemptResize(QgsLayoutSize(MAPA_LARGURA, MAPA_ALTURA))
     mapa.setCrs(layer.crs())
     mapa.setLayers([layer])
     extent = summary.geometry_utm.boundingBox()
@@ -585,9 +595,6 @@ def montar_mapa(
     mapa.setFrameEnabled(True)
     layout.addLayoutItem(mapa)
     if moldura:
-        # Escala redonda (dois algarismos), sempre para cima: o polígono continua inteiro no quadro.
-        passo = 10 ** max(0, math.floor(math.log10(mapa.scale())) - 1)
-        mapa.setScale(math.ceil(mapa.scale() / passo) * passo)
         _montar_moldura(layout, mapa, moldura, summary, title, prancha, logo)
         return project, layout
     _grade_gms(layout, mapa)
@@ -613,29 +620,10 @@ def montar_mapa(
         120,
     )
 
-    _norte(layout, mapa, (240, 25, 20, 25))
-    escala = _barra_de_escala(layout, mapa, 218, 155, (30, 60))
     _rosa_dos_ventos(layout, mapa)
 
-    escala = QgsLayoutItemScaleBar(layout)
-    escala.setStyle("Single Box")
-    escala.setLinkedMap(mapa)
-    escala.applyDefaultSize()
-    # FitWidth depois do tamanho padrão: segmentos com valores redondos e barra entre 30 e 60 mm.
-    escala.setNumberOfSegments(4)
-    escala.setNumberOfSegmentsLeft(0)
-    escala.setSegmentSizeMode(Qgis.ScaleBarSegmentSizeMode.FitWidth)
-    escala.setMinimumBarWidth(30)
-    escala.setMaximumBarWidth(60)
-    escala.setNumericFormat(_formato_numerico_pt())
-    escala.update()
-    # Em metros, rótulos de 4+ dígitos se fundem ("1.2001.600" em 1:32.000): a partir de 1 000 m de barra, km.
-    if escala.unitsPerSegment() * escala.numberOfSegments() >= 1000:
-        escala.setUnits(Qgis.DistanceUnit.Kilometers)
-        escala.setUnitLabel("km")
-        escala.update()
-    escala.attemptMove(QgsLayoutPoint(218, 155))
-    layout.addLayoutItem(escala)
+    # Barra entre 30 e 60 mm, em m ou km e com os números separados (ver _barra_de_escala).
+    escala = _barra_de_escala(layout, mapa, 218, 155, (30, 60))
     # Logo acima da barra, no vão entre o resumo (termina em y ≈ 137) e a escala gráfica.
     numerica = _label(layout, f"Escala numérica: {formatar_escala(round(mapa.scale()))}", _FONTE_ESCALA,
                       COLUNA_DIREITA[0], 0)
