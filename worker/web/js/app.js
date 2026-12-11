@@ -16,6 +16,8 @@ import {
   summarize,
   validateUpload,
 } from "./model.js";
+import { etapaArquivo, historicoVisivel, isCurrent, mensagemErro, motivoProcessar, isTerminal, normalizeStatus, summarize, validateUpload } from "./model.js";
+import { aplicarPreferencias, lerPreferencias, salvarPreferencias, validarFoto } from "./perfil.js";
 import { createPoller } from "./poller.js";
 import {
   LAYOUTS,
@@ -37,11 +39,13 @@ import {
   markSelectedRow,
   renderAmostraPoligono,
   renderArquivo,
+  renderAvatar,
   renderCamadasPanel,
   renderDetail,
   renderDocumento,
   renderEstiloCards,
   renderHealth,
+  renderHistoricoVisivel,
   renderJobs,
   renderLayoutCards,
   renderMapTools,
@@ -97,6 +101,7 @@ const ui = {
   jobsErrorText: document.querySelector("[data-jobs-error-text]"),
   jobsRetry: document.querySelector("[data-jobs-retry]"),
   refresh: $("jobs-refresh"),
+  jobsToggle: $("jobs-toggle"),
   preview: $("preview"),
   app: $("app"),
   login: $("login"),
@@ -107,6 +112,16 @@ const ui = {
   loginMessage: $("login-message"),
   session: $("session"),
   logout: $("logout"),
+  perfil: document.querySelector("[data-perfil]"),
+  perfilBotao: $("perfil-botao"),
+  perfilMenu: $("perfil-menu"),
+  perfilTrocar: $("perfil-foto-trocar"),
+  perfilRemover: $("perfil-foto-remover"),
+  perfilInput: $("perfil-input-foto"),
+  perfilMensagem: $("perfil-mensagem"),
+  perfilContraste: $("perfil-contraste"),
+  perfilFoco: $("perfil-foco"),
+  pranchaForm: $("prancha-form"),
   pranchaHead: $("prancha-head"),
   pranchaMessage: $("prancha-message"),
   pranchaLogo: $("prancha-input-logo"),
@@ -182,6 +197,8 @@ const state = {
   warning: null, // falha da última consulta do job selecionado
   jobPoller: null,
   jobsKey: null,
+  jobs: [], // última lista do histórico, na ordem das linhas
+  historicoExpandido: false, // "Ver mais" aberto
   preview: null, // { file, result } do arquivo selecionado, depois de lido
   previewGen: 0, // descarta leituras superadas por outro arquivo
   shapes: new Map(), // task_id -> { name, geometry, bounds } (envios desta sessão ou GET /input)
@@ -250,6 +267,9 @@ async function refreshJobs({ isStale }) {
         selectJob(job);
         shell.mostrarCentro();
       });
+      renderJobs(ui.jobsBody, jobs, state.selectedTaskId, (job) => selectJob(job));
+      state.jobs = jobs;
+      showHistorico();
     }
   } catch (err) {
     if (isStale()) return false;
@@ -259,6 +279,11 @@ async function refreshJobs({ isStale }) {
     throw err;
   }
   return true;
+}
+
+function showHistorico() {
+  const visivel = historicoVisivel(state.jobs, { expandido: state.historicoExpandido, selectedTaskId: state.selectedTaskId });
+  renderHistoricoVisivel(ui.jobsBody, ui.jobsToggle, visivel, state.historicoExpandido);
 }
 
 const listPoller = createPoller({ task: refreshJobs, interval: LIST_INTERVAL, maxInterval: MAX_INTERVAL });
@@ -317,6 +342,7 @@ function selectJob(raw) {
   state.job = toJob(raw);
   renderDetail(ui.detail, state.job);
   markSelectedRow(ui.jobsBody, state.selectedTaskId);
+  showHistorico();
   showPreview();
   loadInput(raw.task_id, state.job.input_filename);
   if (state.job.status === "completed") loadMetrics(raw.task_id);
@@ -809,6 +835,9 @@ function signOut(message = "", kind = "error") {
   state.job = null;
   state.warning = null;
   state.jobsKey = null;
+  state.jobs = [];
+  state.historicoExpandido = false;
+  ui.jobsToggle.hidden = true;
   state.sending = false;
   state.shapes.clear();
   state.inputs.clear();
@@ -832,6 +861,9 @@ function signOut(message = "", kind = "error") {
   ui.jobsError.hidden = true;
   ui.jobsErrorText.textContent = "";
 
+  fecharPerfil();
+  ui.perfilInput.value = "";
+  renderMessage(ui.perfilMensagem, "");
   renderSession(ui.session, null);
   ui.perfilPapel.textContent = "";
   for (const el of ui.soApp) el.hidden = true;
@@ -873,10 +905,138 @@ ui.logout.addEventListener("click", async () => {
   signOut(message, kind);
 });
 
+// ---- Perfil: foto e acessibilidade --------------------------------------
+// Preferências de acessibilidade só neste navegador; a foto fica na conta (servidor).
+
+let armazenamento = null;
+try {
+  armazenamento = window.localStorage;
+} catch {
+  armazenamento = null; // dados do site bloqueados: as preferências valem até recarregar
+}
+let preferencias = lerPreferencias(armazenamento);
+const TEXTO_RADIOS = [...document.querySelectorAll('input[name="perfil-texto"]')];
+
+function mostrarPreferencias() {
+  aplicarPreferencias(document.documentElement, preferencias);
+  for (const radio of TEXTO_RADIOS) radio.checked = radio.value === preferencias.texto;
+  ui.perfilContraste.checked = preferencias.contraste;
+  ui.perfilFoco.checked = preferencias.foco;
+}
+
+function mudarPreferencia(mudanca) {
+  preferencias = { ...preferencias, ...mudanca };
+  salvarPreferencias(armazenamento, preferencias);
+  mostrarPreferencias();
+}
+
+function abrirPerfil() {
+  ui.perfilMenu.hidden = false;
+  ui.perfilBotao.setAttribute("aria-expanded", "true");
+  ui.perfilTrocar.focus();
+}
+
+function fecharPerfil({ devolverFoco = false } = {}) {
+  if (ui.perfilMenu.hidden) return;
+  ui.perfilMenu.hidden = true;
+  ui.perfilBotao.setAttribute("aria-expanded", "false");
+  if (devolverFoco) ui.perfilBotao.focus();
+}
+
+function perfilOcupado(ocupado) {
+  ui.perfilTrocar.disabled = ocupado;
+  ui.perfilRemover.disabled = ocupado;
+}
+
+ui.perfilBotao.addEventListener("click", () => (ui.perfilMenu.hidden ? abrirPerfil() : fecharPerfil()));
+ui.perfil.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !ui.perfilMenu.hidden) {
+    event.stopPropagation();
+    fecharPerfil({ devolverFoco: true });
+  }
+});
+// Fecha ao clicar fora ou quando o foco sai do menu (o seletor de arquivo do sistema não conta).
+document.addEventListener("pointerdown", (event) => {
+  if (!ui.perfil.contains(event.target)) fecharPerfil();
+});
+ui.perfil.addEventListener("focusout", (event) => {
+  if (event.relatedTarget && !ui.perfil.contains(event.relatedTarget)) fecharPerfil();
+});
+
+for (const radio of TEXTO_RADIOS) {
+  radio.addEventListener("change", () => radio.checked && mudarPreferencia({ texto: radio.value }));
+}
+ui.perfilContraste.addEventListener("change", () => mudarPreferencia({ contraste: ui.perfilContraste.checked }));
+ui.perfilFoco.addEventListener("change", () => mudarPreferencia({ foco: ui.perfilFoco.checked }));
+
+ui.perfilTrocar.addEventListener("click", () => ui.perfilInput.click());
+ui.perfilInput.addEventListener("change", async () => {
+  const foto = ui.perfilInput.files?.[0];
+  ui.perfilInput.value = "";
+  if (!foto) return;
+  const erro = validarFoto(foto);
+  if (erro) {
+    renderMessage(ui.perfilMensagem, erro, "error");
+    return;
+  }
+  const session = state.session;
+  perfilOcupado(true);
+  renderMessage(ui.perfilMensagem, "Enviando a foto…");
+  try {
+    const { avatar } = await api.enviarAvatar(foto);
+    if (session !== state.session) return;
+    state.user = { ...state.user, avatar };
+    renderAvatar(ui.session, avatar);
+    renderMessage(ui.perfilMensagem, "Foto atualizada.", "ok");
+  } catch (err) {
+    if (session !== state.session || err.status === 401) return; // 401: onUnauthorized já levou ao login
+    renderMessage(ui.perfilMensagem, `Não foi possível trocar a foto: ${mensagemErro(err.message)}`, "error");
+  } finally {
+    perfilOcupado(false);
+  }
+});
+
+ui.perfilRemover.addEventListener("click", async () => {
+  const session = state.session;
+  perfilOcupado(true);
+  try {
+    await api.removerAvatar();
+    if (session !== state.session) return;
+    state.user = { ...state.user, avatar: null };
+    renderAvatar(ui.session, null);
+    renderMessage(ui.perfilMensagem, "Foto removida.", "ok");
+    perfilOcupado(false);
+    ui.perfilTrocar.focus(); // o botão "Remover" sumiu; o foco não pode ficar no vazio
+  } catch (err) {
+    if (session !== state.session || err.status === 401) return;
+    renderMessage(ui.perfilMensagem, `Não foi possível remover a foto: ${mensagemErro(err.message)}`, "error");
+  } finally {
+    perfilOcupado(false);
+  }
+});
+
+mostrarPreferencias();
+
 // ---- Ciclo de vida ------------------------------------------------------
+
+// Alturas para o CSS: a barra fixa do topo (que quebra em duas linhas no celular) e a coluna do
+// mapa e resultado, que fixa no topo ou no fim dela conforme cabe na tela.
+const colTrabalho = document.querySelector(".col-trabalho");
+const topbar = document.querySelector(".topbar");
+if ("ResizeObserver" in window) {
+  const altura = (el, prop, alvo) => new ResizeObserver(() => {
+    alvo.style.setProperty(prop, `${Math.ceil(el.getBoundingClientRect().height)}px`);
+  }).observe(el);
+  if (topbar) altura(topbar, "--topbar-altura", document.documentElement);
+  if (colTrabalho) altura(colTrabalho, "--col-trabalho-altura", colTrabalho);
+}
 
 ui.refresh.addEventListener("click", reloadJobs);
 ui.jobsRetry.addEventListener("click", reloadJobs);
+ui.jobsToggle.addEventListener("click", () => {
+  state.historicoExpandido = !state.historicoExpandido;
+  showHistorico();
+});
 
 document.addEventListener("visibilitychange", () => {
   const pollers = [healthPoller, state.user && listPoller, state.jobPoller].filter(Boolean);

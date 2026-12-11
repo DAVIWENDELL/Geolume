@@ -19,8 +19,8 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
    *  sucesso; erros seguem o formato JSON da API. */
   async function request(url, init = {}, { text = false, blob = false, isLogin = false } = {}) {
     let response;
-    if (init.method === "POST") {
-      // Todo POST leva o header próprio: formulário de outro site não consegue enviá-lo.
+    if (init.method === "POST" || init.method === "DELETE") {
+      // Todo POST/DELETE leva o header próprio: formulário de outro site não consegue enviá-lo.
       init = { ...init, headers: { ...init.headers, [CSRF_HEADER]: "1" } };
     }
     try {
@@ -59,6 +59,13 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
       ),
     logout: () => request("/auth/logout", { method: "POST" }),
     me: () => request("/auth/me"),
+    /** Troca a foto de perfil; devolve { avatar: url versionada }. */
+    enviarAvatar(foto) {
+      const form = new FormData();
+      form.append("foto", foto, foto.name);
+      return request("/auth/me/avatar", { method: "POST", body: form });
+    },
+    removerAvatar: () => request("/auth/me/avatar", { method: "DELETE" }),
     /** Catálogo de camadas e estilos; 401 passa pelo onUnauthorized como qualquer outra rota. */
     getCamadas: () => request("/camadas"),
     /** prancha: { fields: [[campo, valor]], logo: File | null }; sem ela, só o GeoJSON vai. */

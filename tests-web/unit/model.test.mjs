@@ -13,7 +13,43 @@ import {
   motivoProcessar,
   mensagemErro,
   seloDocumento,
+  historicoVisivel,
+  HISTORICO_RESUMIDO,
 } from "../../worker/web/js/model.js";
+
+const jobsN = (n) => Array.from({ length: n }, (_, i) => ({ task_id: `t${i}` }));
+
+const contar = (mostrar) => mostrar.filter(Boolean).length;
+
+test("historicoVisivel: resumido mostra os 5 mais recentes e quantos ficam escondidos", () => {
+  assert.equal(HISTORICO_RESUMIDO, 5);
+  const r = historicoVisivel(jobsN(20), { expandido: false });
+  assert.deepEqual(r.mostrar.slice(0, 6), [true, true, true, true, true, false]);
+  assert.equal(contar(r.mostrar), 5);
+  assert.equal(r.escondidos, 15);
+});
+
+test("historicoVisivel: expandido mostra todos; poucos jobs não escondem nada", () => {
+  const todos = historicoVisivel(jobsN(20), { expandido: true });
+  assert.equal(contar(todos.mostrar), 20);
+  assert.equal(todos.escondidos, 0);
+  const poucos = historicoVisivel(jobsN(3), { expandido: false });
+  assert.equal(contar(poucos.mostrar), 3);
+  assert.equal(poucos.escondidos, 0);
+  assert.deepEqual(historicoVisivel([], { expandido: false }), { mostrar: [], escondidos: 0 });
+});
+
+test("historicoVisivel: o job selecionado fora dos 5 continua visível", () => {
+  const r = historicoVisivel(jobsN(20), { expandido: false, selectedTaskId: "t12" });
+  assert.equal(r.mostrar[12], true);
+  assert.equal(contar(r.mostrar), 6);
+  assert.equal(r.escondidos, 14);
+});
+
+test("historicoVisivel: job sem task_id não é tratado como selecionado quando nada está selecionado", () => {
+  const jobs = [...jobsN(5), { task_id: null }];
+  assert.equal(historicoVisivel(jobs, { expandido: false, selectedTaskId: null }).mostrar[5], false);
+});
 
 test("normalizeStatus mapeia estados da fila", () => {
   for (const raw of ["queued", "pending", "received", "retry", "PENDING"]) {
@@ -161,4 +197,26 @@ test("seloDocumento: o arquivo escolhido tem prioridade sobre o job aberto", () 
     ["queued", "ativo", "Na fila"], ["started", "ativo", "Em execução"], ["completed", "ok", "Concluído"], ["failed", "erro", "Falhou"],
   ]) assert.deepEqual(seloDocumento({ status }), { tom, texto });
   assert.equal(seloDocumento({ status: "desconhecido" }).tom, "neutro");
+// Textos exatos que a API grava para poligono_muito_pequeno (worker/geolume_worker/processing.py).
+const PEQUENO = "O polígono é pequeno demais: após arredondar as coordenadas para milímetros, ";
+
+test("mensagemErro mantém inteira a mensagem de poligono_muito_pequeno com 1 vértice (singular)", () => {
+  const texto = `${PEQUENO}resta 1 vértice; é necessário pelo menos 3.`;
+  assert.equal(mensagemErro(`poligono_muito_pequeno: ${texto}`), texto);
+});
+
+test("mensagemErro mantém inteira a mensagem de poligono_muito_pequeno com 2 vértices (plural)", () => {
+  const texto = `${PEQUENO}restam 2 vértices; são necessários pelo menos 3.`;
+  assert.equal(mensagemErro(`poligono_muito_pequeno: ${texto}`), texto);
+});
+
+test("mensagemErro tira só o código do início: os dois-pontos do texto ficam", () => {
+  assert.equal(mensagemErro("codigo_x: Parte 1: parte 2: parte 3."), "Parte 1: parte 2: parte 3.");
+});
+
+test("falha interna (artefato_invalido) chega pela API como a mensagem genérica e aparece igual", () => {
+  // _erro_publico troca qualquer código fora da lista pública por este texto (coberto no pytest).
+  const generica = "Falha no processamento do job.";
+  assert.equal(mensagemErro(generica), generica);
+  assert.doesNotMatch(mensagemErro(generica), /artefato_invalido|\.pdf|\.json|=/);
 });

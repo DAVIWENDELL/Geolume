@@ -36,6 +36,13 @@ async function abrir(page) {
   await expect(page.getByTestId("app")).toBeVisible();
 }
 
+/** O histórico mostra só os mais recentes; jobs antigos aparecem depois de "Ver mais". */
+async function verHistoricoCompleto(page) {
+  await expect(page.getByTestId("jobs-row").first()).toBeVisible();
+  const toggle = page.getByTestId("jobs-toggle");
+  if ((await toggle.isVisible()) && (await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+}
+
 async function personalizar(page) {
   await abrirPainel(page, "textos");
   await expect(campo(page, "projeto")).toBeVisible();
@@ -186,6 +193,8 @@ test("histórico: job sem prancha usa o padrão; job personalizado usa a prancha
   await expect(page.getByTestId("prancha-logo")).toBeHidden();
 
   await abrirJob(page, antigo);
+  await verHistoricoCompleto(page);
+  await row(page, antigo).click();
   await expect(page.getByTestId("prancha-title")).toHaveText(TITULO_PADRAO);
   await expect(polygon(page)).toHaveAttribute("stroke", "#C80000");
   await expect(polygon(page)).toHaveAttribute("fill", "#FFC800");
@@ -424,6 +433,8 @@ test("histórico mostra o layout do job; job antigo fica no Padrão", async ({ p
   await expect(miniatura(page)).toHaveAttribute("data-layout", "inferior");
   await expect(page.getByTestId("prancha-legenda")).toHaveAttribute("data-posicao", "inferior");
   await abrirJob(page, antigo);
+  await verHistoricoCompleto(page);
+  await row(page, antigo).click();
   await expect(miniatura(page)).toHaveAttribute("data-layout", "nenhuma");
   await expect(page.getByTestId("prancha-legenda")).toBeHidden();
 });
@@ -701,6 +712,8 @@ test("job antigo sem prancha abre com estilo padrão e fill-opacity 89/255; job 
 
   await abrir(page);
   await abrirJob(page, antigo);
+  await verHistoricoCompleto(page);
+  await row(page, antigo).click();
   await expect(polygon(page)).toHaveCount(1);
   await expect(polygon(page)).toHaveAttribute("stroke-width", "3");
   await expect(polygon(page)).toHaveAttribute("fill-opacity", String(89 / 255));

@@ -242,4 +242,19 @@ test("getLogo pede a rota autenticada do job e devolve Blob; 404 vira ApiError",
   assert.equal((await api.getLogo("x")).size, 2);
   await assert.rejects(api.getLogo("y"), { message: "Logo não disponível", status: 404 });
   assert.deepEqual(calls.map((c) => c.url), ["/jobs/x/logo", "/jobs/y/logo"]);
+test("enviarAvatar faz POST /auth/me/avatar com a foto no campo foto e o header CSRF", async () => {
+  const { impl, calls } = fakeFetch(() => json(200, { avatar: "/auth/me/avatar?v=1" }));
+  const foto = new File([new Uint8Array([137, 80])], "eu.png", { type: "image/png" });
+  assert.deepEqual(await createApi(impl).enviarAvatar(foto), { avatar: "/auth/me/avatar?v=1" });
+  assert.deepEqual([calls[0].method, calls[0].url], ["POST", "/auth/me/avatar"]);
+  assert.deepEqual([...calls[0].body.keys()], ["foto"]);
+  assert.equal(calls[0].body.get("foto").name, "eu.png");
+  assert.equal(calls[0].headers.get("X-GeoLume-CSRF"), "1");
+});
+
+test("removerAvatar faz DELETE /auth/me/avatar com o header CSRF", async () => {
+  const { impl, calls } = fakeFetch(() => new Response(null, { status: 204 }));
+  assert.deepEqual(await createApi(impl).removerAvatar(), {});
+  assert.deepEqual([calls[0].method, calls[0].url], ["DELETE", "/auth/me/avatar"]);
+  assert.equal(calls[0].headers.get("X-GeoLume-CSRF"), "1");
 });

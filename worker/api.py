@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 from starlette.concurrency import run_in_threadpool
-from fastapi.staticfiles import StaticFiles
+from web_estatico import WebEstatico
 
 from celery_app import process_job
 from auth import (
@@ -34,20 +34,24 @@ from auth import (
     session_is_valid,
     verify_password,
 )
+from avatar import AVATAR_GRANDE, AVATAR_MAX_BYTES, normalizar_avatar
 from db import (
     claim_login_attempt,
     create_job as create_db_job,
     create_session,
     delete_session,
+    get_avatar,
+    get_avatar_updated_at,
+    falhar_enfileiramento,
     get_job_for,
     get_session_user,
     get_user_by_email,
     init_db,
     list_jobs_for,
     reset_login_failures,
+    set_avatar,
     set_task_id,
     touch_session,
-    update_job,
 )
 from geolume_worker.camadas import catalogo_publico
 from geolume_worker.errors import InvalidInputError
@@ -68,13 +72,15 @@ LOGO_GRANDE = f"Logo maior que {LOGO_MAX_BYTES // (1024 * 1024)} MB."
 UPLOAD_LIMITES = {
     "/jobs": (MAX_UPLOAD_BYTES + MULTIPART_FOLGA, UPLOAD_GRANDE),
     "/jobs/async": (ENVIO_MAX_BYTES, f"Envio maior que {ENVIO_MAX_BYTES // (1024 * 1024)} MB."),
+    "/auth/me/avatar": (AVATAR_MAX_BYTES + MULTIPART_FOLGA, AVATAR_GRANDE),
 }
 
 # Códigos de InvalidInputError: só essas mensagens chegam ao cliente como vieram.
 CODIGOS_DE_VALIDACAO = frozenset({
-    "arquivo_muito_grande", "arquivo_nao_encontrado", "crs_nao_suportado", "excesso_de_vertices",
-    "fora_da_cobertura", "geometria_invalida", "geometria_nao_poligonal", "json_invalido",
-    "multiplas_feicoes", "multiplas_partes", "poligono_com_furos", "sem_feicoes",
+    "arquivo_muito_grande", "arquivo_nao_encontrado", "coordenada_invalida", "crs_nao_suportado",
+    "excesso_de_vertices", "fora_da_cobertura", "geometria_invalida", "geometria_nao_poligonal",
+    "json_invalido", "multiplas_feicoes", "multiplas_partes", "poligono_com_furos", "poligono_muito_pequeno",
+    "sem_feicoes",
     # Prancha (revalidada no worker)
     "alfa_invalido", "cor_invalida", "estilo_invalido", "legenda_invalida", "logo_ausente", "logo_dimensoes",
     "logo_grande", "logo_invalida",
@@ -246,7 +252,7 @@ class Credenciais(BaseModel):
 
 
 @app.post("/auth/login", dependencies=[Depends(check_csrf)])
-def login(credenciais: Credenciais, response: Response) -> dict[str, str]:
+def login(credenciais: Credenciais, response: Response) -> dict[str, str | None]:
     invalido = HTTPException(status_code=401, detail="E-mail ou senha inválidos")
     usuario = get_user_by_email(normalize_email(credenciais.email))
     if not usuario:
@@ -270,7 +276,7 @@ def login(credenciais: Credenciais, response: Response) -> dict[str, str]:
         httponly=True,
         samesite="lax",
     )
-    return {"email": usuario["email"], "role": usuario["role"]}
+    return {"email": usuario["email"], "role": usuario["role"], "avatar": _avatar_url(usuario.get("avatar_updated_at"))}
 
 
 @app.post("/auth/logout", status_code=204, dependencies=[Depends(check_csrf)])
@@ -282,8 +288,51 @@ def logout(request: Request, user: dict = Depends(current_user)) -> Response:
 
 
 @app.get("/auth/me")
-def me(user: dict = Depends(current_user)) -> dict[str, str]:
-    return {"email": user["email"], "role": user["role"]}
+def me(user: dict = Depends(current_user)) -> dict[str, str | None]:
+    return {"email": user["email"], "role": user["role"], "avatar": _avatar_url(get_avatar_updated_at(user["user_id"]))}
+
+
+# ---- Foto de perfil -----------------------------------------------------
+# Sempre a do usuário da sessão (nada de id na URL); guardada no banco já normalizada.
+
+
+def _avatar_url(atualizada_em: datetime | None) -> str | None:
+    """URL versionada pela data da troca: o navegador pode guardar a imagem sem ficar com a antiga."""
+    if atualizada_em is None:
+        return None
+    return f"/auth/me/avatar?v={int(atualizada_em.timestamp() * 1000)}"
+
+
+@app.get("/auth/me/avatar")
+def ler_avatar(user: dict = Depends(current_user)) -> Response:
+    foto = get_avatar(user["user_id"])
+    if not foto:
+        raise HTTPException(status_code=404, detail="Foto não disponível")
+    return Response(
+        content=foto["png"],
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.post("/auth/me/avatar", dependencies=[Depends(check_csrf)])
+def enviar_avatar(foto: UploadFile = File(...), user: dict = Depends(current_user)) -> dict[str, str | None]:
+    conteudo = foto.file.read(AVATAR_MAX_BYTES + 1)
+    if len(conteudo) > AVATAR_MAX_BYTES:
+        raise HTTPException(status_code=413, detail=AVATAR_GRANDE)
+    try:
+        png = normalizar_avatar(conteudo)
+    except InvalidInputError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    agora = _now()
+    set_avatar(user["user_id"], png, agora)
+    return {"avatar": _avatar_url(agora)}
+
+
+@app.delete("/auth/me/avatar", status_code=204, dependencies=[Depends(check_csrf)])
+def remover_avatar(user: dict = Depends(current_user)) -> Response:
+    set_avatar(user["user_id"], None, _now())
+    return Response(status_code=204)
 
 
 # ---- Camadas ------------------------------------------------------------
@@ -464,13 +513,18 @@ async def enqueue_job(
     except Exception as exc:
         # Sem banco ou sem fila: nada de arquivo órfão nem job "na fila" que nunca roda.
         logger.exception("job %s não foi enfileirado", job_id)
-        entrada.unlink(missing_ok=True)
-        destino_logo.unlink(missing_ok=True)
+        limpar = True
         if registrado:
             try:
-                update_job(job_id, "failed", erro="Falha ao enfileirar o job.")
+                if not falhar_enfileiramento(job_id, "Falha ao enfileirar o job."):
+                    # A mensagem saiu e o Celery já decidiu o job: o estado e os uploads são dele.
+                    logger.warning("job %s não estava em queued; falha ao enfileirar não gravada", job_id)
+                    limpar = False
             except Exception:
                 logger.exception("job %s ficou sem marcar a falha", job_id)
+        if limpar:
+            entrada.unlink(missing_ok=True)
+            destino_logo.unlink(missing_ok=True)
         raise HTTPException(status_code=503, detail="Não foi possível enfileirar o job. Tente novamente.") from exc
     return {"status": "queued", "job_id": job_id, "task_id": task.id}
 
@@ -561,25 +615,28 @@ def job_logo(task_id: str, user: dict = Depends(current_user)) -> StreamingRespo
     )
 
 
-def _safe_input_path(raw: object) -> Path | None:
-    """Caminho do banco só vale se, resolvido (links incluídos), for um .geojson direto em inputs/."""
-    if not isinstance(raw, str) or not raw:
+def _safe_input_path(raw: object, job_id: object) -> Path | None:
+    """Caminho do banco só vale se for o upload do próprio job: `{job_id}-{nome}.geojson` direto em
+    inputs/, sem link no nome e com o caminho resolvido igual ao esperado (input_path cruzado não serve)."""
+    if not isinstance(raw, str) or not raw or not isinstance(job_id, str) or not JOB_ID.fullmatch(job_id):
+        return None
+    nome = Path(raw).name
+    if not nome.startswith(f"{job_id}-") or not nome.lower().endswith(".geojson"):
         return None
     try:
-        base = INPUTS_DIR.resolve(strict=True)
-        caminho = Path(raw).resolve(strict=True)
+        caminho = INPUTS_DIR.resolve(strict=True) / nome
+        if caminho.is_symlink() or Path(raw).resolve(strict=True) != caminho:
+            return None
     except (OSError, RuntimeError):
         return None
-    if caminho.parent != base or caminho.suffix.lower() != ".geojson" or not caminho.is_file():
-        return None
-    return caminho
+    return caminho if caminho.is_file() else None
 
 
 @app.get("/jobs/{task_id}/input")
 def job_input(task_id: str, user: dict = Depends(current_user)) -> StreamingResponse:
     registro = _job_or_404(task_id, user)
     indisponivel = HTTPException(status_code=404, detail="Arquivo original não disponível")
-    caminho = _safe_input_path(registro.get("input_path"))
+    caminho = _safe_input_path(registro.get("input_path"), registro.get("id"))
     if caminho is None:
         raise indisponivel
     arquivo = _open_validated(caminho)
@@ -632,4 +689,5 @@ class WebSemCacheVelho(StaticFiles):
 
 
 app.mount("/", WebSemCacheVelho(directory="/app/web", html=True), name="web")
+app.mount("/", WebEstatico(directory="/app/web", html=True), name="web")
 

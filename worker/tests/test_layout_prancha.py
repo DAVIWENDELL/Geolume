@@ -40,12 +40,13 @@ def _junto(texto):
 
 
 def _imagens(pdf):
+    """Imagens raster além da marca do GeoLume (sempre presente: imagem + máscara alfa)."""
     saida = subprocess.run(["pdfimages", "-list", str(pdf)], capture_output=True, text=True, check=True).stdout
-    return len(saida.splitlines()) - 2  # cabeçalho de duas linhas
+    return len(saida.splitlines()) - 2 - 2  # cabeçalho de duas linhas; marca do GeoLume
 
 
 def _itens(layout, tipo):
-    return [item for item in layout.items() if isinstance(item, tipo)]
+    return [item for item in layout.items() if isinstance(item, tipo) and not item.id().startswith("Moldura")]
 
 
 def _rotulos(layout):
@@ -359,5 +360,5 @@ def test_pdf_tem_norte_e_escala_em_todos_os_estilos(qgis_app, summary, tmp_path)
     from qgis.core import QgsLayoutItemScaleBar
     for estilo in ESTILOS:
         _, layout = montar_mapa(summary, prancha=Prancha(estilo=estilo.id, legenda="lateral"))
-        setas = [f for f in _itens(layout, QgsLayoutItemPicture) if f.picturePath().endswith("NorthArrow_02.svg")]
+        setas = [f for f in _itens(layout, QgsLayoutItemPicture) if f.picturePath().endswith("rosa_dos_ventos.svg")]
         assert len(setas) == 1 and len(_itens(layout, QgsLayoutItemScaleBar)) == 1
