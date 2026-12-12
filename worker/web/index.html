@@ -8,30 +8,35 @@
   <link rel="icon" type="image/png" href="/assets/geolume-marca-transparente.png">
   <link rel="preload" href="/vendor/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/tokens.css?v=20261211-1">
-  <link rel="stylesheet" href="/styles.css?v=20261211-1">
+  <link rel="stylesheet" href="/tokens.css?v=20261211-3">
+  <link rel="stylesheet" href="/styles.css?v=20261211-3">
+  <!-- Tema escuro antes da primeira pintura (clássico e síncrono; os módulos rodam depois). -->
+  <script src="/tema-inicial.js?v=20261211-3"></script>
   <!-- Leaflet clássico e opcional: se não carregar, a tela funciona sem o mapa. -->
   <script defer src="/vendor/leaflet/leaflet.js"></script>
   <!-- Versão no endereço de todo arquivo da tela: atualize a data aqui e nos links acima ao mudar CSS ou JS. -->
   <script type="importmap">
   {
     "imports": {
-      "/js/api.js": "/js/api.js?v=20261211-1",
-      "/js/geo.js": "/js/geo.js?v=20261211-1",
-      "/js/layers.js": "/js/layers.js?v=20261211-1",
-      "/js/map.js": "/js/map.js?v=20261211-1",
-      "/js/model.js": "/js/model.js?v=20261211-1",
-      "/js/perfil.js": "/js/perfil.js?v=20261211-1",
-      "/js/poller.js": "/js/poller.js?v=20261211-1",
-      "/js/prancha.js": "/js/prancha.js?v=20261211-1",
-      "/js/render.js": "/js/render.js?v=20261211-1",
-      "/js/shell.js": "/js/shell.js?v=20261211-1"
+      "/js/api.js": "/js/api.js?v=20261211-3",
+      "/js/atalhos.js": "/js/atalhos.js?v=20261211-3",
+      "/js/geo.js": "/js/geo.js?v=20261211-3",
+      "/js/layers.js": "/js/layers.js?v=20261211-3",
+      "/js/map.js": "/js/map.js?v=20261211-3",
+      "/js/model.js": "/js/model.js?v=20261211-3",
+      "/js/perfil.js": "/js/perfil.js?v=20261211-3",
+      "/js/poller.js": "/js/poller.js?v=20261211-3",
+      "/js/prancha.js": "/js/prancha.js?v=20261211-3",
+      "/js/render.js": "/js/render.js?v=20261211-3",
+      "/js/shell.js": "/js/shell.js?v=20261211-3"
     }
   }
   </script>
-  <script type="module" src="/js/app.js?v=20261211-1"></script>
+  <script type="module" src="/js/app.js?v=20261211-3"></script>
 </head>
 <body>
+  <!-- Primeiro Tab da página: vai direto para a folha, sem passar pela barra e pela navegação. -->
+  <a class="pular" href="#conteudo" data-so-app hidden>Pular para o conteúdo</a>
   <header class="topo">
     <img class="topo-logo" src="/assets/geolume-logo-transparente.png" alt="GeoLume" width="160" height="54">
     <h1 class="visually-hidden">GeoLume — mapas e memoriais</h1>
@@ -46,14 +51,16 @@
       <p class="selo" data-topo-selo data-tom="neutro"><svg class="ico selo-neutro" aria-hidden="true"><use href="/vendor/lucide/icons.svg#info"></use></svg><svg class="ico selo-ok" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-check"></use></svg><svg class="ico selo-alerta" aria-hidden="true"><use href="/vendor/lucide/icons.svg#triangle-alert"></use></svg><svg class="ico selo-erro" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-x"></use></svg><svg class="ico selo-ativo" aria-hidden="true"><use href="/vendor/lucide/icons.svg#loader-circle"></use></svg><span data-topo-selo-texto></span></p>
 
       <div class="topo-acoes">
-        <button class="btn" type="button" data-foco aria-pressed="false" aria-label="Pré-visualização" data-dica="Mostrar só a prancha"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#eye"></use></svg><span class="btn-texto">Pré-visualização</span></button>
-        <button class="btn btn-primario" data-testid="upload-submit" type="button" aria-describedby="envio-motivo" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#play"></use></svg><span data-submit-texto>Processar</span></button>
+        <button class="btn" type="button" data-foco data-atalho="previa" aria-pressed="false" aria-label="Pré-visualização" data-dica="Mostrar só a prancha"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#eye"></use></svg><span class="btn-texto">Pré-visualização</span></button>
+        <button class="btn btn-primario" data-testid="upload-submit" data-atalho="processar" type="button" aria-describedby="envio-motivo" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#play"></use></svg><span data-submit-texto>Processar</span></button>
         <div class="menu" data-menu="exportar">
           <button class="btn btn-contorno" type="button" data-menu-botao data-testid="exportar" aria-expanded="false" aria-controls="menu-exportar" aria-label="Exportar documentos" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#download"></use></svg><span class="btn-texto">Exportar</span><svg class="ico ico-p" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevron-down"></use></svg></button>
           <div class="menu-lista" id="menu-exportar" data-menu-lista data-exportar-lista hidden></div>
         </div>
         <a class="btn" data-memorial data-testid="memorial" role="link" aria-disabled="true" aria-label="Memorial descritivo preliminar" data-dica="Baixar o memorial preliminar"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#file-text"></use></svg><span class="btn-texto">Memorial</span></a>
         <button class="btn" type="button" data-nav-atalho="historico" aria-label="Histórico" data-dica="Processamentos recentes"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#history"></use></svg><span class="btn-texto">Histórico</span></button>
+        <!-- Tema claro/escuro num clique; o menu do perfil tem também o Automático. -->
+        <button class="btn btn-so-icone" type="button" data-testid="tema-alternar" aria-pressed="false" aria-label="Tema escuro" data-dica="Tema escuro"><svg class="ico ico-lua" aria-hidden="true"><use href="/vendor/lucide/icons.svg#moon"></use></svg><svg class="ico ico-sol" aria-hidden="true"><use href="/vendor/lucide/icons.svg#sun"></use></svg></button>
         <!-- Menu do usuário: foto, acessibilidade e Sair. Abre e fecha pelo app.js (não é um data-menu do shell:
              clicar em "Trocar foto" não pode fechá-lo). -->
         <div class="menu perfil-wrap" data-perfil data-testid="session" hidden>
@@ -91,13 +98,26 @@
                   <label><input type="radio" name="perfil-texto" value="130" data-testid="perfil-texto-130"><span class="perfil-a3">A</span><span class="visually-hidden"> muito grande</span></label>
                 </div>
               </fieldset>
+              <fieldset class="perfil-texto">
+                <legend>Tema</legend>
+                <div class="perfil-segmentos perfil-tema">
+                  <label><input type="radio" name="perfil-tema" value="claro" data-testid="perfil-tema-claro" checked><span>Claro</span></label>
+                  <label><input type="radio" name="perfil-tema" value="escuro" data-testid="perfil-tema-escuro"><span>Escuro</span></label>
+                  <label><input type="radio" name="perfil-tema" value="auto" data-testid="perfil-tema-auto"><span>Automático</span></label>
+                </div>
+                <p class="dica">Automático segue o sistema. A folha e o PDF continuam claros.</p>
+              </fieldset>
               <label class="perfil-chave">
                 <input type="checkbox" role="switch" data-testid="perfil-contraste">
-                <span class="perfil-chave-texto">Alto contraste<small>Texto mais escuro e bordas mais fortes</small></span>
+                <span class="perfil-chave-texto">Alto contraste<small>Texto e bordas mais fortes</small></span>
               </label>
               <label class="perfil-chave">
                 <input type="checkbox" role="switch" data-testid="perfil-foco">
                 <span class="perfil-chave-texto">Foco bem visível<small>Contorno grosso ao navegar pelo teclado</small></span>
+              </label>
+              <label class="perfil-chave">
+                <input type="checkbox" role="switch" data-testid="perfil-atalhos" checked>
+                <span class="perfil-chave-texto">Atalhos de teclado<small>Teclas de uma letra; lista na Ajuda</small></span>
               </label>
               <p class="dica">Preferências guardadas só neste navegador.</p>
             </section>
@@ -119,7 +139,7 @@
         <input class="campo" id="login-email" data-testid="login-email" type="email" autocomplete="username" required>
         <label class="rotulo" for="login-password">Senha</label>
         <input class="campo" id="login-password" data-testid="login-password" type="password" autocomplete="current-password" required>
-        <p class="login-message" data-testid="login-message" role="status" aria-live="polite"></p>
+        <p class="login-message" id="login-message" data-testid="login-message" role="status" aria-live="polite"></p>
         <button class="btn btn-primario btn-largo" data-testid="login-submit" type="submit">Entrar</button>
       </form>
     </section>
@@ -130,9 +150,9 @@
   <main class="editor" data-testid="app" data-so-app hidden>
     <nav class="rail" aria-label="Navegação principal">
       <ul>
-        <li><button class="rail-item" type="button" data-nav="projeto" data-dica="Projeto"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#folder"></use></svg><span class="rail-texto">Projeto</span></button></li>
-        <li><button class="rail-item" type="button" data-nav="modelos" data-dica="Modelos"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layout-template"></use></svg><span class="rail-texto">Modelos</span></button></li>
-        <li><button class="rail-item" type="button" data-nav="historico" data-dica="Histórico"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#history"></use></svg><span class="rail-texto">Histórico</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="projeto" data-atalho="projeto" data-dica="Projeto"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#folder"></use></svg><span class="rail-texto">Projeto</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="modelos" data-atalho="modelos" data-dica="Modelos"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layout-template"></use></svg><span class="rail-texto">Modelos</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="historico" data-atalho="historico" data-dica="Histórico"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#history"></use></svg><span class="rail-texto">Histórico</span></button></li>
       </ul>
       <ul class="rail-grupo" aria-label="Propriedades da prancha">
         <li><button class="rail-item" type="button" data-nav="textos" data-dica="Textos"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#type"></use></svg><span class="rail-texto">Textos</span></button></li>
@@ -141,7 +161,7 @@
         <li><button class="rail-item" type="button" data-nav="identidade" data-dica="Identidade"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#image"></use></svg><span class="rail-texto">Identidade</span></button></li>
       </ul>
       <ul class="rail-fim">
-        <li><button class="rail-item" type="button" data-nav="ajuda" data-dica="Ajuda"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-question-mark"></use></svg><span class="rail-texto">Ajuda</span></button></li>
+        <li><button class="rail-item" type="button" data-nav="ajuda" data-atalho="ajuda" data-dica="Ajuda"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#circle-question-mark"></use></svg><span class="rail-texto">Ajuda</span></button></li>
         <li class="rail-so-desktop"><button class="rail-item rail-recolher" type="button" data-rail-recolher aria-expanded="true" aria-label="Recolher a navegação"><svg class="ico ico-recolher" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevrons-left"></use></svg><svg class="ico ico-expandir" aria-hidden="true"><use href="/vendor/lucide/icons.svg#chevrons-right"></use></svg></button></li>
       </ul>
     </nav>
@@ -161,7 +181,7 @@
             <svg class="ico arquivo-ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#file-box"></use></svg>
             <div class="arquivo-texto">
               <p class="upload-file" data-testid="upload-file">Nenhum arquivo selecionado</p>
-              <p class="arquivo-status" data-testid="arquivo-status">Escolha um arquivo GeoJSON para começar.</p>
+              <p class="arquivo-status" id="arquivo-status" data-testid="arquivo-status">Escolha um arquivo GeoJSON para começar.</p>
             </div>
             <button class="btn-icone" type="button" data-arquivo-remover data-testid="upload-remove" aria-label="Remover o arquivo escolhido" hidden><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#trash-2"></use></svg></button>
           </div>
@@ -224,11 +244,15 @@
             <li>O memorial é preliminar e precisa de conferência técnica.</li>
             <li>Para criar usuários ou trocar senhas, fale com o administrador.</li>
           </ul>
+          <h3 class="subtitulo">Atalhos de teclado</h3>
+          <!-- Montada por renderAtalhos a partir de ATALHOS (js/atalhos.js). -->
+          <dl class="atalhos" data-testid="atalhos-lista"></dl>
+          <p class="dica">As letras valem fora dos campos de texto. Para desligar: menu do perfil, Acessibilidade.</p>
         </div>
       </section>
     </aside>
 
-    <div class="centro" data-centro>
+    <div class="centro" id="conteudo" tabindex="-1" data-centro>
       <section class="preview" data-testid="preview" aria-labelledby="preview-title">
         <h2 class="visually-hidden" id="preview-title">Pré-visualização</h2>
         <!-- Rascunho de nova versão de um job concluído; o job de origem não muda. -->
@@ -240,7 +264,7 @@
         </div>
         <div class="ferramentas">
           <div class="grupo" role="group" aria-label="Ferramentas do mapa">
-            <button class="btn-icone" data-testid="polygon-fit" data-mapa type="button" aria-label="Enquadrar polígono" data-dica="Enquadrar polígono" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#scan"></use></svg></button>
+            <button class="btn-icone" data-testid="polygon-fit" data-atalho="enquadrar" data-mapa type="button" aria-label="Enquadrar polígono" data-dica="Enquadrar polígono" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#scan"></use></svg></button>
             <button class="btn-icone" data-testid="map-center" data-mapa type="button" aria-label="Centralizar sem mudar o zoom" data-dica="Centralizar" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#crosshair"></use></svg></button>
             <button class="btn-icone" data-testid="polygon-button" data-mapa type="button" aria-pressed="true" aria-label="Mostrar o polígono" data-dica="Mostrar ou ocultar o polígono" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#hexagon"></use></svg></button>
             <button class="btn-icone" data-mapa data-nav-atalho="camadas" type="button" aria-label="Abrir as camadas" data-dica="Camadas" disabled><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#layers"></use></svg></button>
@@ -431,7 +455,7 @@
       </div>
 
       <footer class="lado-rodape">
-        <p class="prancha-message" data-testid="prancha-message" aria-live="polite"></p>
+        <p class="prancha-message" id="prancha-message" data-testid="prancha-message" aria-live="polite"></p>
         <button class="btn btn-largo" type="button" data-testid="prancha-reset"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#rotate-ccw"></use></svg>Restaurar padrão</button>
       </footer>
     </aside>

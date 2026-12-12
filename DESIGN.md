@@ -15,17 +15,23 @@
 - Fonte Inter Variable e ícones Lucide copiados em `worker/web/vendor/`, com licença e versão; nenhum recurso visual vem de CDN.
 - Módulos JS separados para API, modelo, mapa, camadas, polling, renderização e prancha. `shell.js` cuida só da estrutura da tela (painéis, abas, menus, avisos).
 - Leaflet 1.9.4 local, com fallback quando os tiles não carregam.
-- Os arquivos da tela saem com `Cache-Control: no-cache` (o navegador confere o ETag a cada uso) e o `index.html` pede `tokens.css`, `styles.css`, `js/app.js` e, pelo import map, cada módulo de `js/` com `?v=AAAAMMDD[-n]`. Ao mudar CSS ou JS, atualize essa versão em todos os pontos do `index.html` (o teste `cache.spec.mjs` confere que todo módulo está no import map): quem já tinha a versão antiga em cache busca a nova na hora.
+- Os arquivos da tela saem com `Cache-Control: no-cache` (o navegador confere o ETag a cada uso) e o `index.html` pede `tokens.css`, `styles.css`, `js/app.js` e, pelo import map, cada módulo de `js/` com `?v=AAAAMMDD[-n]`. O `tema-inicial.js` (script clássico na raiz, fora do import map) também leva a versão. Ao mudar CSS ou JS, atualize essa versão em todos os pontos do `index.html` (o teste `cache.spec.mjs` confere que todo módulo está no import map): quem já tinha a versão antiga em cache busca a nova na hora.
 - Estados de autenticação, upload, fila, processamento, conclusão e falha.
 
 ## Marca
 
 - O nome do sistema é **GeoLume**, sem extensão ("Studio", "Estúdio"). A logo original não é redesenhada.
 - Paleta: verde profundo `#093D30`, verde `#16784F`, verde suave `#E3F1E8`, fundo `#F5F7F6`, borda `#E1E6E3`, texto `#17241F`, dourado `#C99A55` (só detalhes). O texto secundário é `#5C6C65`: o `#64746D` da paleta foi escurecido para ter contraste de 4,5:1 também sobre a área cinza.
+- Tema escuro (verde-carvão): fundo `#0F1714`, superfícies `#17221D`, texto `#E3ECE7`, texto secundário `#9FB2A8`, verde `#3FB67F` (com texto `#05140D` por cima) e links `#6FD48A`; todo texto com pelo menos 4,5:1. Cada cor dos tokens é `light-dark(claro, escuro)`; o claro é exatamente o de antes. A navegação, o login e o avatar continuam numa faixa escura com texto branco, e a logo ganha uma placa clara (o arquivo não muda).
+- A folha da pré-visualização e as miniaturas dos modelos são o `mapa.pdf`: ficam em papel claro em qualquer tema (`color-scheme: light`). O mapa-base e os PDFs não mudam com o tema.
 
 ## Composição da operação
 
-- Barra superior: documento atual e seu estado, Pré-visualização, Processar, Exportar, Memorial, Histórico e menu do usuário: foto de perfil, acessibilidade (tamanho do texto, alto contraste, foco bem visível) e Sair. O menu abre e fecha pelo `app.js` (não é um menu do `shell.js`), para "Trocar foto" não fechá-lo.
+- Barra superior: documento atual e seu estado, Pré-visualização, Processar, Exportar, Memorial, Histórico e menu do usuário: foto de perfil, acessibilidade (tamanho do texto, tema Claro/Escuro/Automático, alto contraste, foco bem visível, atalhos de teclado) e Sair. O padrão é o Claro; Automático segue o sistema. As preferências ficam só no navegador, e o `tema-inicial.js` aplica o tema antes da primeira pintura, para a tela não piscar clara. Ao lado do menu, um botão sol/lua (`aria-pressed`) troca entre claro e escuro num clique; se o tema estava em Automático, fixa o oposto do que está na tela. Abaixo de 360 px o botão sai da barra (o tema continua no menu), para a página não rolar para o lado. O menu abre e fecha pelo `app.js` (não é um menu do `shell.js`), para "Trocar foto" não fechá-lo.
+- O primeiro Tab da página é "Pular para o conteúdo", visível só com o foco, e leva à área da folha (`#conteudo`).
+- Atalhos de teclado (lista em `js/atalhos.js`, mostrada na Ajuda): Ctrl+Enter processa (também de dentro de um campo); P, M, H e ? abrem Projeto, Modelos, Histórico e Ajuda, com o foco no título do painel; E enquadra o polígono; V liga a Pré-visualização. As letras não valem em campos de texto, com o menu do perfil aberto nem sem sessão, e a chave "Atalhos de teclado" da acessibilidade desliga todos (WCAG 2.1.4). Os botões anunciam o atalho em `aria-keyshortcuts` só enquanto ele vale.
+- Erro de campo: o campo recebe `aria-invalid` e a mensagem entra no seu `aria-describedby` (login, textos, cores, opacidade e logo da prancha, arquivo enviado); corrigido, volta ao que era.
+- Estado do job no Histórico e cartões de download do Resultado têm ícone ao lado do texto (relógio, carregando, ✓, ✕; mapa, documento, chaves), nunca só a cor. Com o centro estreito, os cartões de download ficam só com o nome do arquivo, sem título nem ícone, para não roubar altura do mapa.
 - Navegação à esquerda, recolhível: Projeto, Modelos, Histórico e Ajuda abrem o painel esquerdo; Textos, Camadas, Estilo e Identidade abrem as propriedades, à direita. Os dois painéis fecham para dar espaço ao mapa.
 - Centro: ferramentas, folha deitada ou em pé conforme o modelo, legenda e zoom. O Resultado aparece abaixo só quando há um job aberto.
 - A folha é uma prévia esquemática do modelo: o mapa e os quadros (Dados do imóvel, Dados técnicos, Legenda, Norte e escala, Tabela de vértices) ficam nas posições de `LAYOUTS`, a mesma geometria das miniaturas e do PDF; no Moderno o cabeçalho vira a faixa verde do título. Os quadros mostram só o título; o conteúdo real sai no `mapa.pdf`, e uma nota abaixo do mapa diz isso. Nos originais (Padrão e legendas), sem moldura no PDF, os quadros são tracejados.
@@ -43,7 +49,7 @@
 
 ## Ainda não existe
 
-Não criar botão para isto antes de haver suporte real: desfazer/refazer, formatos além do A4, subtítulo, espessura livre do contorno, pastas de projetos, salvamento automático, tela de configurações e tema escuro.
+Não criar botão para isto antes de haver suporte real: desfazer/refazer, formatos além do A4, subtítulo, espessura livre do contorno, pastas de projetos, salvamento automático e tela de configurações.
 
 ## Mapa
 

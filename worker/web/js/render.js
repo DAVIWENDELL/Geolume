@@ -81,12 +81,29 @@ function renderScalebar(bar, status) {
   bar.querySelector('[data-step="end"] span').textContent = status === "failed" ? "Falhou" : "Concluído";
 }
 
+/**
+ * Campo com erro: aria-invalid e a mensagem ligada por aria-describedby, sem perder as descrições que ele
+ * já tinha. Corrigido, volta ao que era. `campo` é um elemento (ou algo com get/set/removeAttribute).
+ */
+export function marcarInvalido(campo, invalido, mensagemId) {
+  const ids = (campo.getAttribute("aria-describedby") ?? "").split(/\s+/).filter((id) => id && id !== mensagemId);
+  if (invalido) {
+    campo.setAttribute("aria-invalid", "true");
+    ids.push(mensagemId);
+  } else {
+    campo.removeAttribute("aria-invalid");
+  }
+  if (ids.length) campo.setAttribute("aria-describedby", ids.join(" "));
+  else campo.removeAttribute("aria-describedby");
+}
+
 /** Cartão de download: título e descrição para quem lê; o link (o cartão inteiro, por CSS) tem o nome do arquivo. */
 function docCard({ kind, filename, href, titulo, descricao }) {
   const card = el("div", { class: "doc", "data-kind": kind });
   const tituloId = `doc-${kind}-titulo`;
   const descId = `doc-${kind}-desc`;
   card.append(
+    icone(ICONE_DOC[kind], "doc-ico"),
     el("span", { class: "doc-titulo", id: tituloId }, titulo),
     el("span", { class: "doc-desc", id: descId }, descricao),
     el("a", { class: "doc-link", href, download: filename, "data-kind": kind, "aria-describedby": `${tituloId} ${descId}` }, filename),
@@ -318,6 +335,22 @@ export function renderLayoutCards(root, layouts, selecionado) {
 }
 
 const ICONE_DOC = { mapa: "file-down", memorial: "file-text", resultado: "braces" };
+/** Estado do job: o ícone acompanha o texto (nunca só a cor). */
+export const ICONE_STATUS = Object.freeze({ queued: "clock", started: "loader-circle", completed: "circle-check", failed: "circle-x" });
+
+/** Ajuda: lista de atalhos (ATALHOS de atalhos.js), cada tecla num <kbd>. */
+export function renderAtalhos(root, atalhos) {
+  root.replaceChildren(...atalhos.map(({ teclas, descricao }) => {
+    const dt = el("dt");
+    teclas.forEach((tecla, i) => {
+      if (i) dt.append(" + ");
+      dt.append(el("kbd", {}, tecla));
+    });
+    const linha = el("div", { class: "atalho" });
+    linha.append(dt, el("dd", {}, descricao));
+    return linha;
+  }));
+}
 
 /**
  * Barra superior e barra de status. Exportar e Memorial só valem para o job concluído que está no mapa.
@@ -527,7 +560,10 @@ function jobRow(job, selectedTaskId, onSelect) {
   }
 
   const statusCell = el("td", { "data-label": "Estado" });
-  statusCell.append(el("span", { class: "status", "data-status": status }, statusLabel(status)));
+  const selo = el("span", { class: "status", "data-status": status });
+  if (ICONE_STATUS[status]) selo.append(icone(ICONE_STATUS[status], "status-ico"));
+  selo.append(statusLabel(status));
+  statusCell.append(selo);
 
   row.append(
     el("td", { "data-label": "Arquivo" }, job.input_filename ?? "—"),

@@ -78,6 +78,68 @@ test("tamanho do texto, alto contraste e foco visível valem na hora e continuam
   expect(await fonteDoCorpo()).toBe("14px");
 });
 
+test("tema: claro por padrão; escuro e automático valem na hora e continuam após recarregar; a folha segue branca como o PDF", async ({ page }) => {
+  const html = page.locator("html");
+  const cor = (seletor, prop) => page.evaluate(([s, p]) => getComputedStyle(document.querySelector(s))[p], [seletor, prop]);
+  const fundo = () => cor("body", "backgroundColor");
+  await expect(html).not.toHaveAttribute("data-tema", /.*/);
+  expect(await fundo()).toBe("rgb(245, 247, 246)"); // a tela de sempre
+  expect(await cor(".topo-logo", "backgroundColor")).toBe("rgba(0, 0, 0, 0)");
+
+  await page.getByTestId("perfil").click();
+  const grupo = page.getByRole("group", { name: "Tema" });
+  await expect(grupo.getByRole("radio")).toHaveCount(3);
+  await expect(page.getByTestId("perfil-tema-claro")).toBeChecked();
+  await page.getByTestId("perfil-tema-escuro").click();
+  await expect(html).toHaveAttribute("data-tema", "escuro");
+  expect(await fundo()).toBe("rgb(15, 23, 20)"); // verde-carvão
+  expect(await cor("body", "color")).toBe("rgb(227, 236, 231)");
+  expect(await cor("html", "colorScheme")).toBe("dark"); // controles nativos no escuro
+  // A folha é a prévia do mapa.pdf: continua papel branco com texto escuro.
+  expect(await cor(".folha", "backgroundColor")).toBe("rgb(255, 255, 255)");
+  expect(await cor(".prancha-title", "color")).toBe("rgb(23, 36, 31)");
+  // A logo (letras verde-escuras) ganha uma placa clara; o arquivo não muda.
+  expect(await cor(".topo-logo", "backgroundColor")).not.toBe("rgba(0, 0, 0, 0)");
+  // A navegação é uma faixa escura nos dois temas: o item ativo das propriedades segue com texto branco.
+  expect(await cor(".rail-grupo .rail-item[aria-current]", "color")).toBe("rgb(255, 255, 255)");
+
+  // Alto contraste no escuro: fundo preto e texto branco; a folha segue clara.
+  await page.getByRole("switch", { name: /Alto contraste/ }).click();
+  expect(await fundo()).toBe("rgb(0, 0, 0)");
+  expect(await cor("body", "color")).toBe("rgb(255, 255, 255)");
+  expect(await cor(".folha", "backgroundColor")).toBe("rgb(255, 255, 255)");
+  await page.getByRole("switch", { name: /Alto contraste/ }).click();
+
+  // O tema vem antes dos módulos: mesmo sem app.js a página abre escura (sem piscar claro).
+  await page.route(/\/js\/app\.js/, (rota) => rota.abort());
+  await page.reload();
+  await expect(html).toHaveAttribute("data-tema", "escuro");
+  expect(await fundo()).toBe("rgb(15, 23, 20)");
+  await page.unroute(/\/js\/app\.js/);
+
+  await page.reload();
+  await expect(page.getByTestId("app")).toBeVisible();
+  await expect(html).toHaveAttribute("data-tema", "escuro");
+  await page.getByTestId("perfil").click();
+  await expect(page.getByTestId("perfil-tema-escuro")).toBeChecked();
+
+  // Automático segue o sistema.
+  await page.getByTestId("perfil-tema-auto").click();
+  await expect(html).toHaveAttribute("data-tema", "auto");
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(await fundo()).toBe("rgb(245, 247, 246)");
+  await page.emulateMedia({ colorScheme: "dark" });
+  expect(await fundo()).toBe("rgb(15, 23, 20)");
+  expect(await cor(".folha", "backgroundColor")).toBe("rgb(255, 255, 255)");
+
+  // O mapa-base não recebe filtro em nenhum tema.
+  expect(await cor('[data-testid="preview-map"]', "filter")).toBe("none");
+
+  await page.getByTestId("perfil-tema-claro").click();
+  await expect(html).not.toHaveAttribute("data-tema", /.*/);
+  expect(await fundo()).toBe("rgb(245, 247, 246)");
+});
+
 test("trocar a foto mostra a imagem no botão e no menu, continua após recarregar e pode ser removida", async ({ page }) => {
   const fotos = page.locator("[data-perfil-foto]");
   await expect(fotos.first()).toBeHidden();

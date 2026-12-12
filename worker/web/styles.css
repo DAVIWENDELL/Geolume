@@ -3,6 +3,13 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Tema (menu do perfil): sem data-tema é o claro de sempre. As cores dos tokens usam light-dark(). */
+:root { color-scheme: light; }
+html[data-tema="escuro"] { color-scheme: dark; }
+html[data-tema="auto"] { color-scheme: light dark; }
+/* A folha e as miniaturas são o mapa.pdf: papel claro em qualquer tema (a cor do texto é recalculada aqui). */
+.folha, .modelo-img { color-scheme: light; color: var(--texto); }
+
 body {
   margin: 0; min-height: 100vh;
   display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
@@ -25,6 +32,15 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
   position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+/* Pular para o conteúdo: fora da tela até receber o foco do teclado. */
+.pular {
+  position: fixed; z-index: 2000; top: 8px; left: 8px; transform: translateY(-200%);
+  padding: 10px 16px; border-radius: var(--raio); background: var(--verde); color: var(--sobre-verde);
+  font-weight: 650; text-decoration: none; box-shadow: var(--sombra-g);
+}
+.pular:focus { transform: none; }
+/* Destino do "Pular": recebe o foco por script, mas não é um controle (sem contorno de foco). */
+#conteudo:focus { outline: none; }
 
 /* ---- Componentes -------------------------------------------------------------------------- */
 .ico {
@@ -44,10 +60,14 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 .btn[aria-pressed="true"] { background: var(--verde-suave); border-color: var(--verde); color: var(--verde-profundo); }
 .btn:disabled, .btn[aria-disabled="true"] { color: var(--texto-suave); background: var(--fundo); border-color: var(--borda); cursor: not-allowed; }
 .btn:disabled .ico, .btn[aria-disabled="true"] .ico { opacity: 0.55; }
-.btn-primario { background: var(--verde); border-color: var(--verde); color: #fff; }
+.btn-primario { background: var(--verde); border-color: var(--verde); color: var(--sobre-verde); }
 .btn-primario:hover:not(:disabled) { background: var(--verde-hover); border-color: var(--verde-hover); }
 .btn-contorno { border-color: var(--verde); color: var(--verde-hover); }
 .btn-largo { width: 100%; }
+/* Botão só com ícone no meio dos botões com texto (tema): mesmo contorno, largura do controle. */
+.btn-so-icone { width: var(--controle); padding: 0; }
+[data-testid="tema-alternar"] .ico-sol, [data-testid="tema-alternar"][aria-pressed="true"] .ico-lua { display: none; }
+[data-testid="tema-alternar"][aria-pressed="true"] .ico-sol { display: block; }
 
 .btn-icone {
   flex: none; position: relative; display: inline-grid; place-items: center;
@@ -89,7 +109,7 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
   [data-dica] { position: relative; }
   [data-dica]::after {
     content: attr(data-dica) / ""; position: absolute; z-index: 1200; top: calc(100% + 8px); left: 50%; transform: translateX(-50%);
-    padding: 5px 8px; border-radius: var(--raio-p); background: var(--texto); color: #fff;
+    padding: 5px 8px; border-radius: var(--raio-p); background: var(--texto); color: var(--superficie);
     font-size: var(--t-xs); font-weight: 500; line-height: 1.3; white-space: nowrap; pointer-events: none;
     opacity: 0; visibility: hidden; transition: opacity var(--transicao) 250ms;
   }
@@ -117,6 +137,9 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 
 /* Estado do job, do arquivo e do documento: cor + texto */
 .status { font-size: var(--t-xs); font-weight: 650; color: var(--texto-suave); white-space: nowrap; }
+.status:has(.status-ico) { display: inline-flex; align-items: center; gap: 4px; }
+.status-ico { width: 14px; height: 14px; }
+.status[data-status="started"] .status-ico { animation: girar 1.1s linear infinite; }
 .status[data-status="queued"] { color: var(--info); }
 .status[data-status="started"] { color: var(--alerta); }
 .status[data-status="completed"] { color: var(--verde-hover); }
@@ -155,7 +178,8 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
   position: relative; z-index: 1050; display: flex; align-items: center; gap: 16px; min-height: var(--topo); padding: 0 16px;
   background: var(--superficie); border-bottom: 1px solid var(--borda);
 }
-.topo-logo { flex: none; width: 162px; height: 54px; object-fit: contain; margin-left: -6px; }
+/* No escuro a logo (letras verde-escuras) ganha uma placa clara; o arquivo é o mesmo. */
+.topo-logo { flex: none; width: 162px; height: 54px; object-fit: contain; margin-left: -6px; border-radius: var(--raio); background: var(--placa-logo); }
 .topo-app { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; }
 .topo-doc { flex: 0 1 auto; min-width: 96px; padding-left: 16px; border-left: 1px solid var(--borda); }
 .topo-titulo { display: flex; align-items: center; gap: 4px; font-weight: 650; }
@@ -164,15 +188,14 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 .topo-acoes { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .perfil {
   display: grid; place-items: center; width: var(--controle); height: var(--controle); padding: 0; margin-left: 4px;
-  border: 0; border-radius: 50%; background: var(--verde-profundo); color: #fff; cursor: pointer; transition: background var(--transicao);
+  border: 0; border-radius: 50%; background: var(--faixa); color: #fff; cursor: pointer; transition: background var(--transicao);
 }
-.perfil:hover { background: var(--verde); }
-.perfil[aria-expanded="true"] { background: var(--verde); }
+.perfil:hover, .perfil[aria-expanded="true"] { background: var(--verde); color: var(--sobre-verde); }
 
 /* Foto do perfil: a imagem cobre o ícone; sem foto (ou se ela falhar), fica o ícone. */
 .perfil-avatar { position: relative; display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; overflow: hidden; }
 .perfil-avatar img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.perfil-avatar-grande { flex: none; width: 56px; height: 56px; background: var(--verde-profundo); color: #fff; }
+.perfil-avatar-grande { flex: none; width: 56px; height: 56px; background: var(--faixa); color: #fff; }
 .perfil-avatar-grande .ico { width: 28px; height: 28px; }
 
 /* Menu do usuário: quem está logado, foto, acessibilidade e Sair. Rola por dentro se a tela for baixa. */
@@ -193,6 +216,8 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 .perfil-texto legend { margin-bottom: 6px; font-size: var(--t-sm); font-weight: 600; }
 .perfil-segmentos { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--borda-campo); border-radius: var(--raio); overflow: hidden; }
 .perfil-segmentos label { position: relative; display: grid; place-items: center; min-height: var(--controle); cursor: pointer; font-weight: 650; }
+.perfil-tema label { padding: 0 4px; font-size: var(--t-sm); text-align: center; }
+.perfil-texto .dica { margin-top: 6px; }
 .perfil-segmentos label + label { border-left: 1px solid var(--borda-campo); }
 .perfil-segmentos input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .perfil-segmentos label:has(input:checked) { background: var(--verde-suave); color: var(--verde-profundo); }
@@ -220,10 +245,13 @@ code { font-family: var(--mono); font-size: var(--t-xs); }
 /* Tamanho do texto: os tokens estão em rem, então escalar o <html> escala a tela inteira. */
 html[data-texto="115"] { font-size: 115%; }
 html[data-texto="130"] { font-size: 130%; }
+/* Alto contraste: no claro, texto preto e bordas fortes; no escuro, fundo preto e texto branco. */
 html[data-contraste="alto"] {
-  --texto: #000; --texto-suave: #1d2621; --borda: #2f3d36; --borda-campo: #2f3d36;
-  --fundo: #fff; --bancada: #e4e9e6; --verde: #0b5a3a; --verde-hover: #084a2f;
-  --info: #0b4560; --alerta: #6e3700; --erro: #8c1d17;
+  --texto: light-dark(#000, #fff); --texto-suave: light-dark(#1d2621, #d6e3dc);
+  --borda: light-dark(#2f3d36, #8fa89b); --borda-campo: light-dark(#2f3d36, #8fa89b);
+  --fundo: light-dark(#fff, #000); --bancada: light-dark(#e4e9e6, #050807); --superficie: light-dark(#fff, #0a0f0d);
+  --verde: light-dark(#0b5a3a, #6fe0b4); --verde-hover: light-dark(#084a2f, #9be8b0); --verde-profundo: light-dark(#093d30, #c6f5dc);
+  --info: light-dark(#0b4560, #b5def2); --alerta: light-dark(#6e3700, #ffc08a); --erro: light-dark(#8c1d17, #ffc4bc);
 }
 html[data-contraste="alto"] a { text-decoration-thickness: 2px; }
 html[data-foco="visivel"] :focus-visible,
@@ -231,13 +259,13 @@ html[data-foco="visivel"] .drop:focus-within,
 html[data-foco="visivel"] .perfil-segmentos label:has(input:focus-visible),
 html[data-foco="visivel"] .prancha-layout-card:has(input:focus-visible) {
   outline: 4px solid var(--dourado) !important; outline-offset: 3px !important;
-  box-shadow: 0 0 0 7px #fff, 0 0 0 9px var(--verde-profundo) !important;
+  box-shadow: 0 0 0 7px var(--superficie), 0 0 0 9px var(--verde-profundo) !important;
 }
 /* Rádio escondido: o contorno fica no rótulo, não no próprio input. */
 html[data-foco="visivel"] .perfil-segmentos input:focus-visible { outline: none !important; box-shadow: none !important; }
 
 /* ---- Login -------------------------------------------------------------------------------- */
-.login-wrap { display: grid; place-items: center; padding: 32px 16px; background: var(--verde-profundo); }
+.login-wrap { display: grid; place-items: center; padding: 32px 16px; background: var(--faixa); }
 .login { width: min(400px, 100%); padding: 32px; border-radius: var(--raio-g); background: var(--superficie); box-shadow: var(--sombra-g); }
 .login h2 { font-size: var(--t-xl); letter-spacing: -0.02em; }
 .login .dica { margin-top: 4px; font-size: var(--t-sm); }
@@ -253,7 +281,7 @@ html[data-foco="visivel"] .perfil-segmentos input:focus-visible { outline: none 
 
 .rail {
   flex: none; width: var(--rail); display: flex; flex-direction: column; gap: 6px; padding: 10px 8px;
-  background: var(--verde-profundo); color: #fff; transition: width var(--transicao);
+  background: var(--faixa); color: #fff; transition: width var(--transicao);
 }
 .rail ul { display: grid; gap: 2px; }
 .rail-grupo { padding-top: 6px; border-top: 1px solid rgb(255 255 255 / 0.16); }
@@ -265,9 +293,9 @@ html[data-foco="visivel"] .perfil-segmentos input:focus-visible { outline: none 
 }
 .rail-item .ico { width: 20px; height: 20px; }
 .rail-item:hover { background: rgb(255 255 255 / 0.09); color: #fff; }
-.rail-item[aria-current] { background: var(--verde); color: #fff; font-weight: 600; }
+.rail-item[aria-current] { background: var(--verde); color: var(--sobre-verde); font-weight: 600; }
 /* O item das propriedades marca o painel da direita: destaque mais leve que o do painel esquerdo. */
-.rail-grupo .rail-item[aria-current] { background: rgb(255 255 255 / 0.14); }
+.rail-grupo .rail-item[aria-current] { background: rgb(255 255 255 / 0.14); color: #fff; }
 .rail-item:focus-visible { outline-color: #fff; outline-offset: -2px; }
 .rail-recolher { min-height: 32px; }
 .ico-expandir, [data-rail-recolhida] .ico-recolher { display: none; }
@@ -373,6 +401,14 @@ html[data-foco="visivel"] .perfil-segmentos input:focus-visible { outline: none 
 .ajuda ol { list-style: decimal; }
 .ajuda ul { list-style: disc; }
 .ajuda li::marker { color: var(--verde); font-weight: 650; }
+.atalhos { display: grid; gap: 6px; margin: 6px 0 8px; }
+.atalho { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); align-items: baseline; gap: 8px; }
+.atalho dt { white-space: nowrap; color: var(--texto-suave); }
+.atalho dd { overflow-wrap: anywhere; }
+kbd {
+  display: inline-block; min-width: 1.75em; padding: 1px 6px; border: 1px solid var(--borda-campo); border-bottom-width: 2px;
+  border-radius: var(--raio-p); background: var(--fundo); color: var(--texto); font: 600 var(--t-xs)/1.5 var(--sans); text-align: center;
+}
 
 /* ---- Centro: a folha é a protagonista ----------------------------------------------------- */
 .centro { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 12px; background: var(--bancada); }
@@ -484,9 +520,10 @@ html[data-foco="visivel"] .perfil-segmentos input:focus-visible { outline: none 
 .metric-nota { font-size: 0.6875rem; line-height: 1.3; color: var(--texto-suave); }
 .docs { flex: 0 1 auto; display: grid; grid-template-columns: repeat(3, auto); gap: 8px; }
 .docs:empty { display: none; }
-.doc { position: relative; display: grid; align-content: center; min-width: 0; min-height: 52px; padding: 6px 10px; border: 1px solid var(--borda-campo); border-radius: var(--raio); transition: border-color var(--transicao), background var(--transicao); }
+.doc { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 8px; min-width: 0; min-height: 52px; padding: 6px 10px; border: 1px solid var(--borda-campo); border-radius: var(--raio); transition: border-color var(--transicao), background var(--transicao); }
 .doc:hover { border-color: var(--verde); background: var(--verde-tenue); }
 .doc:has(.doc-link:focus-visible) { outline: 2px solid var(--verde); outline-offset: 2px; }
+.doc-ico { grid-row: 1 / span 2; color: var(--verde); }
 .doc-titulo { font-size: var(--t-sm); font-weight: 600; line-height: 1.25; }
 .doc-desc { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .doc-link { font-size: var(--t-xs); color: var(--verde-hover); text-underline-offset: 3px; overflow-wrap: anywhere; }
@@ -610,7 +647,8 @@ details[open] > summary > .secao-seta { transform: rotate(180deg); }
 @container (max-width: 560px) {
   .detail-corpo { flex-wrap: wrap; gap: 8px; }
   .docs { flex: 1 1 100%; grid-template-columns: repeat(3, 1fr); }
-  .doc { min-height: 34px; padding: 4px 8px; text-align: center; }
+  .doc { min-height: 34px; padding: 4px 8px; text-align: center; grid-template-columns: minmax(0, 1fr); }
+  .doc-ico { display: none; } /* sem espaço: como o título, o ícone sai e o cartão fica numa linha */
   .doc-titulo { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .ferramentas .preview-message:not([data-kind="error"]) { flex-basis: 60px; }
 }
@@ -689,7 +727,8 @@ details[open] > summary > .secao-seta { transform: rotate(180deg); }
      tomavam o meio do cartão, e o toque para abrir virava download. */
   .job-row td:nth-child(4) { display: none; }
 }
-@media (max-width: 359px) { .topo-acoes { gap: 6px; } .topo-acoes .btn { padding: 0 10px; } .perfil { margin-left: 0; } .cores { grid-template-columns: 1fr; } .aba .ico { display: none; } }
+/* Até 359 px o tema fica só no menu do perfil: o botão a mais rolaria a página para o lado. */
+@media (max-width: 359px) { [data-testid="tema-alternar"] { display: none; } .topo-acoes { gap: 6px; } .topo-acoes .btn { padding: 0 10px; } .perfil { margin-left: 0; } .cores { grid-template-columns: 1fr; } .aba .ico { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
