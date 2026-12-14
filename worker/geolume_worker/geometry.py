@@ -58,12 +58,23 @@ def validar_coordenadas(anel: list[tuple[float, float]]) -> None:
             )
 
 
+def arredondar(valor: float, casas: int = 0) -> float:
+    """Arredonda a `casas` decimais com metade para cima (afastando do zero), como no texto escrito.
+
+    O `round()` do Python vai ao par (2,5 → 2) e os PDFs do projeto arredondam metade para cima.
+    O round(…, 6) tira o ruído do float antes do floor: 2,675 (guardado como 2,67499…) vira 2,68.
+    """
+    escala = 10 ** casas
+    unidades = math.floor(round(abs(valor) * escala, 6) + 0.5)
+    return math.copysign(unidades / escala, valor)
+
+
 def grid_azimuth_deg(e1: float, n1: float, e2: float, n2: float) -> float:
     return math.degrees(math.atan2(e2 - e1, n2 - n1)) % 360.0
 
 
 def format_dms(deg: float) -> str:
-    total_s = round(deg * 3600) % (360 * 3600)
+    total_s = int(arredondar(deg * 3600)) % (360 * 3600)
     graus, resto = divmod(total_s, 3600)
     minutos, segundos = divmod(resto, 60)
     return f"{graus}°{minutos:02d}'{segundos:02d}\""
@@ -140,7 +151,7 @@ class Vertex:
 
 
 def _mesmo_ponto(a: tuple[float, float], b: tuple[float, float]) -> bool:
-    return round(a[0], 3) == round(b[0], 3) and round(a[1], 3) == round(b[1], 3)
+    return arredondar(a[0], 3) == arredondar(b[0], 3) and arredondar(a[1], 3) == arredondar(b[1], 3)
 
 
 def vertex_table(ring: list[tuple[float, float]]) -> list[Vertex]:
@@ -158,10 +169,10 @@ def vertex_table(ring: list[tuple[float, float]]) -> list[Vertex]:
         vertices.append(
             Vertex(
                 id=f"V{i + 1}",
-                e=round(e, 2),
-                n=round(n, 2),
+                e=arredondar(e, 2),
+                n=arredondar(n, 2),
                 azimute=format_dms(grid_azimuth_deg(e, n, e2, n2)),
-                distancia_m=round(math.hypot(e2 - e, n2 - n), 2),
+                distancia_m=arredondar(math.hypot(e2 - e, n2 - n), 2),
             )
         )
     return vertices

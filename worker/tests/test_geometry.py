@@ -2,6 +2,7 @@ import pytest
 
 from geolume_worker.errors import InvalidInputError
 from geolume_worker.geometry import (
+    arredondar,
     format_dms,
     grid_azimuth_deg,
     utm_epsg_for,
@@ -59,7 +60,7 @@ def test_vertex_table_remove_duplicados_consecutivos():
     assert all(v.distancia_m > 0 for v in vertices)
 
 
-# Regra real (_mesmo_ponto): E e N arredondados a 3 casas (round do Python) e comparados; não é distância < 1 mm.
+# Regra real (_mesmo_ponto): E e N arredondados a 3 casas (arredondar, metade para cima) e comparados; não é distância < 1 mm.
 E0, N0 = 189303.0, 8251045.0  # ordem de grandeza de E/N UTM reais (Brasília)
 
 
@@ -315,3 +316,44 @@ def test_centro_fora_da_cobertura_tem_mensagem_clara_sem_ruido_de_float():
         "O centro do polígono (longitude 10.005°, latitude 50.005°) está fora da cobertura SIRGAS 2000 / UTM aceita: "
         f"{_COBERTURA}."
     )
+
+
+# Arredondamento metade para cima (não o round() do Python, que vai ao par): tabela de vértices, memorial e
+# resultado.json mostram o valor que uma pessoa escreveria à mão.
+@pytest.mark.parametrize(
+    "valor, casas, esperado",
+    [
+        (0.5, 0, 1.0),  # round() daria 0
+        (2.5, 0, 3.0),  # round() daria 2
+        (1.5, 0, 2.0),
+        (0.125, 2, 0.13),  # exato em binário; round() daria 0,12
+        (2.675, 2, 2.68),  # guardado como 2,67499…; o texto escrito sobe
+        (1.005, 2, 1.01),  # guardado como 1,00499…
+        (0.12499, 2, 0.12),
+        (-2.5, 0, -3.0),  # afasta do zero, simétrico
+        (-0.125, 2, -0.13),
+        (8251045.125, 2, 8251045.13),  # N UTM real
+        (12.34565, 4, 12.3457),  # área em ha
+    ],
+)
+def test_arredondar_metade_para_cima(valor, casas, esperado):
+    assert arredondar(valor, casas) == esperado
+
+
+def test_arredondar_zero_negativo_compara_igual_ao_zero():
+    assert arredondar(-0.0004, 3) == arredondar(0.0004, 3) == 0.0
+
+
+@pytest.mark.parametrize(
+    "segundos, texto",
+    [(0.5, "0°00'01\""), (2.5, "0°00'03\""), (2.49, "0°00'02\""), (59.5, "0°01'00\"")],
+)
+def test_format_dms_segundo_exatamente_na_metade_sobe(segundos, texto):
+    assert format_dms(segundos / 3600) == texto
+
+
+def test_vertex_table_distancia_e_coordenada_na_metade_sobem():
+    vertices = vertex_table([(0.125, 0.0), (0.125, 0.125), (5.0, 5.0)])
+    assert vertices[0].e == 0.13  # round() daria 0,12
+    assert vertices[1].n == 0.13
+    assert vertices[0].distancia_m == 0.13
