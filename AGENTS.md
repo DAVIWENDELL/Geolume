@@ -40,6 +40,22 @@ Se documentação, memória e código divergirem, não invente uma reconciliaç�
 - Validação no navegador é conveniência; toda validação de upload, logo e prancha deve existir no servidor e ser repetida no worker quando necessário.
 - Preserve jobs, fixtures e resultados existentes durante mudanças; não apague `saida/` para “limpar” o ambiente.
 
+## Branches
+
+O repositório tem só duas branches de trabalho:
+
+- `feat/frontend-integracao-mvp`: front-end e integração do MVP (Miller e João). **Toda mudança de front-end vai direto nela.**
+- `feat/backend-layout-profissional`: back-end (Davi). Não mexa nela sem combinar.
+
+Não crie branches novas (`fix/…`, `feat/…`, `front-end`) para as mudanças. Antes de começar, atualize a branch com `git pull` para não gerar conflito com o trabalho do outro.
+
+```powershell
+git checkout feat/frontend-integracao-mvp
+git pull
+# ... mudanças, testes ...
+git push
+```
+
 ## Fluxo de trabalho
 
 1. Consulte o AI Brain em modo somente leitura e inspecione o repositório.
