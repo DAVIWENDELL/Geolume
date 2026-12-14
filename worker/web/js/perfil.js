@@ -3,10 +3,13 @@
 
 const CHAVE = "geolume.acessibilidade";
 const TAMANHOS = ["100", "115", "130"];
+// "auto" segue o tema do sistema (prefers-color-scheme), decidido no CSS. Mesma lista em /tema-inicial.js.
+const TEMAS = ["claro", "escuro", "auto"];
 const FOTO_TIPOS = ["image/png", "image/jpeg"];
 const FOTO_MAX_BYTES = 2 * 1024 * 1024;
 
-export const PREFERENCIAS_PADRAO = Object.freeze({ texto: "100", contraste: false, foco: false });
+// atalhos: teclas de atalho do editor (atalhos.js); desligáveis porque várias são de uma letra só.
+export const PREFERENCIAS_PADRAO = Object.freeze({ texto: "100", contraste: false, foco: false, tema: "claro", atalhos: true });
 
 /** Lê as preferências salvas; qualquer valor estranho (ou armazenamento bloqueado) vira o padrão. */
 export function lerPreferencias(storage) {
@@ -21,6 +24,8 @@ export function lerPreferencias(storage) {
     texto: TAMANHOS.includes(salvo.texto) ? salvo.texto : PREFERENCIAS_PADRAO.texto,
     contraste: salvo.contraste === true,
     foco: salvo.foco === true,
+    tema: TEMAS.includes(salvo.tema) ? salvo.tema : PREFERENCIAS_PADRAO.tema,
+    atalhos: salvo.atalhos !== false,
   };
 }
 
@@ -32,8 +37,10 @@ export function salvarPreferencias(storage, preferencias) {
   }
 }
 
-/** `root` é o <html>: o CSS reage a data-texto, data-contraste e data-foco. */
-export function aplicarPreferencias(root, { texto, contraste, foco }) {
+/** `root` é o <html>: o CSS reage a data-texto, data-contraste, data-foco e data-tema (claro = sem atributo). */
+export function aplicarPreferencias(root, { texto, contraste, foco, tema }) {
+  if (tema && tema !== PREFERENCIAS_PADRAO.tema) root.dataset.tema = tema;
+  else delete root.dataset.tema;
   if (texto && texto !== PREFERENCIAS_PADRAO.texto) root.dataset.texto = texto;
   else delete root.dataset.texto;
   if (contraste) root.dataset.contraste = "alto";

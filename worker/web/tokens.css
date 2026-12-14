@@ -12,31 +12,38 @@
 }
 
 :root {
+  /* Cores: light-dark(claro, escuro). O claro é a tela de sempre; o escuro (verde-carvão) vale com
+     color-scheme dark: data-tema="escuro", ou "auto" com o sistema no escuro (styles.css).
+     Quem declara color-scheme: light (a folha e as miniaturas, que são o PDF) fica sempre no claro. */
+
   /* Marca */
-  --verde-profundo: #093d30;
+  --verde-profundo: light-dark(#093d30, #a6e8c4); /* texto sobre --verde-suave */
   --verde-floresta: #103f32;
-  --verde: #16784f;
-  --verde-hover: #11623f;
-  --verde-suave: #e3f1e8;
-  --verde-tenue: #f1f8f4;
-  --dourado: #c99a55;
+  --verde: light-dark(#16784f, #3fb67f);
+  --verde-hover: light-dark(#11623f, #6fd48a); /* também texto de link */
+  --verde-suave: light-dark(#e3f1e8, #1d3a2c);
+  --verde-tenue: light-dark(#f1f8f4, #15261e);
+  --dourado: light-dark(#c99a55, #d9ad6a);
+  --sobre-verde: light-dark(#ffffff, #05140d); /* texto sobre --verde e --verde-hover */
+  --faixa: light-dark(#093d30, #0b241b); /* navegação, login e avatar: escuros nos dois temas, texto branco */
+  --placa-logo: light-dark(transparent, #e3ece7); /* a logo tem letras verde-escuras */
 
   /* Superfícies e texto */
-  --fundo: #f5f7f6;
-  --bancada: #ebefed; /* área em volta da folha */
-  --superficie: #ffffff;
-  --borda: #e1e6e3;
-  --borda-campo: #c9d2cd;
-  --texto: #17241f;
-  --texto-suave: #5c6c65; /* #64746D escurecido: 4,5:1 também sobre --bancada */
+  --fundo: light-dark(#f5f7f6, #0f1714);
+  --bancada: light-dark(#ebefed, #0a100d); /* área em volta da folha */
+  --superficie: light-dark(#ffffff, #17221d);
+  --borda: light-dark(#e1e6e3, #2b3a33);
+  --borda-campo: light-dark(#c9d2cd, #4a5e54);
+  --texto: light-dark(#17241f, #e3ece7);
+  --texto-suave: light-dark(#5c6c65, #9fb2a8); /* #64746D escurecido: 4,5:1 também sobre --bancada */
 
   /* Estados: sempre com texto ou ícone, nunca só a cor */
-  --info: #1f6b8c;
-  --info-fundo: #e5f1f7;
-  --alerta: #8a5410;
-  --alerta-fundo: #fbf2e3;
-  --erro: #b3261e;
-  --erro-fundo: #fbeceb;
+  --info: light-dark(#1f6b8c, #8cc8e6);
+  --info-fundo: light-dark(#e5f1f7, #132a38);
+  --alerta: light-dark(#8a5410, #f0b463);
+  --alerta-fundo: light-dark(#fbf2e3, #33240f);
+  --erro: light-dark(#b3261e, #ffb4ab);
+  --erro-fundo: light-dark(#fbeceb, #3a1715);
 
   /* Tipografia */
   --sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
@@ -59,9 +66,9 @@
   --lado-d: 328px;
 
   /* Elevação e movimento */
-  --sombra-p: 0 1px 2px rgb(9 61 48 / 0.06);
-  --sombra: 0 1px 2px rgb(9 61 48 / 0.06), 0 4px 14px rgb(9 61 48 / 0.06);
-  --sombra-g: 0 12px 32px rgb(9 61 48 / 0.18);
+  --sombra-p: 0 1px 2px light-dark(rgb(9 61 48 / 0.06), rgb(0 0 0 / 0.4));
+  --sombra: 0 1px 2px light-dark(rgb(9 61 48 / 0.06), rgb(0 0 0 / 0.4)), 0 4px 14px light-dark(rgb(9 61 48 / 0.06), rgb(0 0 0 / 0.3));
+  --sombra-g: 0 12px 32px light-dark(rgb(9 61 48 / 0.18), rgb(0 0 0 / 0.6));
   --transicao: 140ms ease;
 }
 

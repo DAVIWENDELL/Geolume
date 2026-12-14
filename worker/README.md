@@ -257,10 +257,21 @@ aparecem num recarregamento normal, sem Ctrl+F5.
   também checado antes do multipart), recorta em quadrado e grava só um PNG novo de
   256 px, sem metadados, em `users.avatar_png` (`users.avatar_updated_at` versiona a
   URL). Arquivo inválido: 422 `avatar_invalido: …` ou `avatar_dimensoes: …`.
-- Acessibilidade (mesmo menu): tamanho do texto (100/115/130 %), alto contraste e
-  foco bem visível. Ficam só no navegador (`localStorage`, chave
-  `geolume.acessibilidade`) e são aplicados como `data-texto`, `data-contraste` e
-  `data-foco` no `<html>`; com o armazenamento bloqueado, valem até recarregar.
+- Acessibilidade (mesmo menu): tamanho do texto (100/115/130 %), tema (Claro,
+  Escuro ou Automático), alto contraste, foco bem visível e atalhos de teclado.
+  Ficam só no navegador (`localStorage`, chave `geolume.acessibilidade`) e são
+  aplicados como `data-texto`, `data-tema`, `data-contraste` e `data-foco` no
+  `<html>`; com o armazenamento bloqueado, valem até recarregar. O tema é aplicado
+  antes da primeira pintura por `web/tema-inicial.js`; a folha da pré-visualização
+  segue clara em qualquer tema (é o `mapa.pdf`). Um botão sol/lua na barra
+  superior troca claro/escuro num clique.
+- Atalhos de teclado (`web/js/atalhos.js`, lista na Ajuda): Ctrl+Enter processa;
+  P, M, H e ? abrem Projeto, Modelos, Histórico e Ajuda; E enquadra o polígono;
+  V liga a pré-visualização. As letras não valem em campos de texto e a chave
+  "Atalhos de teclado" desliga todos.
+- Campos com erro recebem `aria-invalid` e a mensagem em `aria-describedby`
+  (login, prancha e arquivo enviado); o primeiro Tab da página é "Pular para o
+  conteúdo".
 - Demonstração só em `localhost`: o `docker-compose.yml` publica a API em
   `127.0.0.1:8000` (o navegador aceita cookie Secure em `http://localhost`).
   Acesso pela rede local fica para a etapa com HTTPS.

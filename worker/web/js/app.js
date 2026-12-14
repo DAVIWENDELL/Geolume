@@ -1,5 +1,6 @@
 // Estado e ligações da tela principal (envio, pré-visualização, resultado e histórico).
 import { createApi } from "./api.js";
+import { ATALHOS, acaoDoAtalho } from "./atalhos.js";
 import { parseGeoJsonPreview, parseMetrics } from "./geo.js";
 import { CATALOGO_VAZIO, parseCatalogo } from "./layers.js";
 import { createMapView } from "./map.js";
@@ -35,9 +36,11 @@ import {
   validatePrancha,
 } from "./prancha.js";
 import {
+  marcarInvalido,
   markSelectedRow,
   renderAmostraPoligono,
   renderArquivo,
+  renderAtalhos,
   renderAvatar,
   renderCamadasPanel,
   renderDetail,
@@ -117,6 +120,9 @@ const ui = {
   perfilMensagem: $("perfil-mensagem"),
   perfilContraste: $("perfil-contraste"),
   perfilFoco: $("perfil-foco"),
+  perfilAtalhos: $("perfil-atalhos"),
+  temaAlternar: $("tema-alternar"),
+  polygonFit: $("polygon-fit"),
   pranchaHead: $("prancha-head"),
   pranchaMessage: $("prancha-message"),
   pranchaLogo: $("prancha-input-logo"),
@@ -559,10 +565,18 @@ function updateSubmit() {
   ui.envioMotivo.toggleAttribute("data-pronto", !motivo);
 }
 
+/** Mensagem da prancha e o campo que a causou (aria-invalid + aria-describedby). Logo não tem `field`. */
+function mostrarErroPrancha(check) {
+  renderMessage(ui.pranchaMessage, check.ok ? "" : check.message);
+  const campoErro = check.ok ? null : check.field ?? "logo";
+  const campos = { ...PRANCHA_INPUTS, alfa_preenchimento: ui.pranchaAlfa, logo: ui.pranchaLogo };
+  for (const [nome, input] of Object.entries(campos)) marcarInvalido(input, nome === campoErro, "prancha-message");
+}
+
 function pranchaChanged() {
   const check = pranchaCheck();
   ui.pranchaAlfaValor.textContent = `${ui.pranchaAlfa.value}%`;
-  renderMessage(ui.pranchaMessage, check.ok ? "" : check.message);
+  mostrarErroPrancha(check);
   ui.pranchaLogoRemove.hidden = !state.logo;
   updateSubmit();
   showPreview();
@@ -679,6 +693,7 @@ function setFile(file) {
   const check = validateUpload(state.file);
   if (state.file && !check.ok) renderMessage(ui.message, check.message, "error");
   else renderMessage(ui.message, "");
+  marcarInvalido(ui.input, Boolean(state.file && !check.ok), "arquivo-status");
   updateSubmit();
 
   if (state.preview?.file !== state.file) {
@@ -705,7 +720,7 @@ async function submit() {
   }
   const prancha = pranchaCheck();
   if (!prancha.ok) {
-    renderMessage(ui.pranchaMessage, prancha.message);
+    mostrarErroPrancha(prancha);
     return;
   }
   const fields = pranchaFields(prancha.values, catalogo.estilos);
@@ -850,11 +865,17 @@ function signOut(message = "", kind = "error") {
   renderMessage(ui.loginMessage, message, message ? kind : undefined);
 }
 
+/** E-mail e senha recusados: os dois ficam inválidos e ligados à mensagem (o servidor não diz qual errou). */
+function marcarLogin(invalido) {
+  for (const campo of [ui.loginEmail, ui.loginPassword]) marcarInvalido(campo, invalido, "login-message");
+}
+
 ui.loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (ui.loginSubmit.disabled) return;
   ui.loginSubmit.disabled = true;
   renderMessage(ui.loginMessage, "");
+  marcarLogin(false);
   try {
     const user = await api.login(ui.loginEmail.value, ui.loginPassword.value);
     ui.loginPassword.value = "";
@@ -862,6 +883,7 @@ ui.loginForm.addEventListener("submit", async (event) => {
   } catch (err) {
     ui.loginPassword.value = "";
     renderMessage(ui.loginMessage, err.status === 401 ? err.message : `Não foi possível entrar: ${err.message}.`, "error");
+    marcarLogin(err.status === 401); // falha de rede não é culpa dos campos
   } finally {
     ui.loginSubmit.disabled = false;
   }
@@ -895,13 +917,28 @@ try {
 }
 let preferencias = lerPreferencias(armazenamento);
 const TEXTO_RADIOS = [...document.querySelectorAll('input[name="perfil-texto"]')];
+const TEMA_RADIOS = [...document.querySelectorAll('input[name="perfil-tema"]')];
 
 function mostrarPreferencias() {
   aplicarPreferencias(document.documentElement, preferencias);
   for (const radio of TEXTO_RADIOS) radio.checked = radio.value === preferencias.texto;
+  for (const radio of TEMA_RADIOS) radio.checked = radio.value === preferencias.tema;
   ui.perfilContraste.checked = preferencias.contraste;
   ui.perfilFoco.checked = preferencias.foco;
+  ui.perfilAtalhos.checked = preferencias.atalhos;
+  // aria-keyshortcuts só anuncia o que funciona: some com os atalhos desligados.
+  for (const el of document.querySelectorAll("[data-atalho]")) {
+    const atalho = ATALHOS.find((a) => a.acao === el.dataset.atalho);
+    if (preferencias.atalhos && atalho) el.setAttribute("aria-keyshortcuts", atalho.aria);
+    else el.removeAttribute("aria-keyshortcuts");
+  }
+  ui.temaAlternar.setAttribute("aria-pressed", String(temaEscuroAgora()));
 }
+
+const SISTEMA_ESCURO = matchMedia("(prefers-color-scheme: dark)");
+/** O que está na tela: Automático segue o sistema. */
+const temaEscuroAgora = () => preferencias.tema === "escuro" || (preferencias.tema === "auto" && SISTEMA_ESCURO.matches);
+SISTEMA_ESCURO.addEventListener("change", () => ui.temaAlternar.setAttribute("aria-pressed", String(temaEscuroAgora())));
 
 function mudarPreferencia(mudanca) {
   preferencias = { ...preferencias, ...mudanca };
@@ -945,8 +982,46 @@ ui.perfil.addEventListener("focusout", (event) => {
 for (const radio of TEXTO_RADIOS) {
   radio.addEventListener("change", () => radio.checked && mudarPreferencia({ texto: radio.value }));
 }
+for (const radio of TEMA_RADIOS) {
+  radio.addEventListener("change", () => radio.checked && mudarPreferencia({ tema: radio.value }));
+}
 ui.perfilContraste.addEventListener("change", () => mudarPreferencia({ contraste: ui.perfilContraste.checked }));
 ui.perfilFoco.addEventListener("change", () => mudarPreferencia({ foco: ui.perfilFoco.checked }));
+ui.perfilAtalhos.addEventListener("change", () => mudarPreferencia({ atalhos: ui.perfilAtalhos.checked }));
+// Um clique troca entre claro e escuro fixos (sai do Automático, se estava nele).
+ui.temaAlternar.addEventListener("click", () => mudarPreferencia({ tema: temaEscuroAgora() ? "claro" : "escuro" }));
+
+// ---- Atalhos de teclado ---------------------------------------------------
+
+renderAtalhos($("atalhos-lista"), ATALHOS);
+
+/** Painel aberto pelo teclado: o foco vai para o título dele, para o próximo Tab seguir dali. */
+function abrirPainelPeloTeclado(id) {
+  shell.ir(id);
+  const titulo = document.querySelector(`[data-painel="${id}"] h2`);
+  if (!titulo) return;
+  titulo.tabIndex = -1;
+  titulo.focus();
+}
+
+const ACOES = {
+  processar: () => !ui.submit.disabled && ui.submit.click(),
+  projeto: () => abrirPainelPeloTeclado("projeto"),
+  modelos: () => abrirPainelPeloTeclado("modelos"),
+  historico: () => abrirPainelPeloTeclado("historico"),
+  ajuda: () => abrirPainelPeloTeclado("ajuda"),
+  enquadrar: () => !ui.polygonFit.disabled && ui.polygonFit.click(),
+  previa: () => document.querySelector("[data-foco]").click(),
+};
+
+document.addEventListener("keydown", (event) => {
+  // Sem sessão, com os atalhos desligados ou com o menu do perfil aberto, as teclas são só teclas.
+  if (event.defaultPrevented || !state.user || !preferencias.atalhos || !ui.perfilMenu.hidden) return;
+  const acao = acaoDoAtalho(event);
+  if (!acao) return;
+  event.preventDefault();
+  ACOES[acao]();
+});
 
 ui.perfilTrocar.addEventListener("click", () => ui.perfilInput.click());
 ui.perfilInput.addEventListener("change", async () => {
