@@ -51,9 +51,9 @@ def test_init_db_adiciona_e_preenche_input_path_dentro_do_lock(executed):
     db.init_db(retries=1)
     sqls = [sql for sql, _ in executed]
 
-    assert sqls[0] == "SELECT pg_advisory_lock(731942)"
-    assert sqls[-1] == "SELECT pg_advisory_unlock(731942)"
-    corpo = " ".join(sqls[1:-1])
+    assert sqls[0] == "SELECT pg_advisory_xact_lock(731942)"
+    assert not any("pg_advisory_unlock" in sql for sql in sqls)
+    corpo = " ".join(sqls[1:])
     assert "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS input_path TEXT" in corpo
 
     backfill = [(sql, params) for sql, params in executed if sql.startswith("UPDATE jobs SET input_path")]
@@ -109,9 +109,9 @@ def test_create_job_exige_dono_e_tenant():
 
 def corpo_da_migracao(executed):
     sqls = [sql for sql, _ in executed]
-    assert sqls[0] == "SELECT pg_advisory_lock(731942)"
-    assert sqls[-1] == "SELECT pg_advisory_unlock(731942)"
-    return sqls[1:-1]
+    assert sqls[0] == "SELECT pg_advisory_xact_lock(731942)"
+    assert not any("pg_advisory_unlock" in sql for sql in sqls)
+    return sqls[1:]
 
 
 def test_schema_cria_tabelas_de_auth_idempotente(executed):

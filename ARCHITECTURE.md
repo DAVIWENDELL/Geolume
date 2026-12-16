@@ -26,10 +26,13 @@ FastAPI/Celery ◄────────────── Redis
 
 ### API e interface
 
-- `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas e arquivos estáticos.
+- `worker/api.py`: FastAPI, autenticação, CSRF, limites de upload, jobs, downloads, camadas, foto de perfil e arquivos estáticos (`web_estatico.py`, com `Cache-Control: no-cache`).
+- `worker/avatar.py`: validação e normalização da foto de perfil (PNG 256 px, guardada em `users.avatar_png`).
 - `worker/web/`: HTML/CSS/JavaScript sem etapa de build.
-- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização e personalização da prancha.
-- `worker/web/vendor/leaflet/`: Leaflet 1.9.4 local.
+- `worker/web/js/`: módulos de API, estado, mapa, camadas, polling, renderização, personalização da prancha e perfil (`perfil.js`: foto e preferências de acessibilidade no `localStorage`).
+- `worker/web/js/shell.js`: moldura do editor (painéis, abas, menus, avisos), sem conhecer API nem jobs.
+- `worker/web/tokens.css`: tokens visuais; `styles.css` os consome.
+- `worker/web/vendor/`: Leaflet 1.9.4, fonte Inter 5.3.1 e ícones Lucide 1.89.0, todos locais.
 
 A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` é público; a documentação OpenAPI pública está desativada.
 
@@ -40,7 +43,8 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 - `geolume_worker/processing.py`: processamento e resumo da parcela.
 - `geolume_worker/qgis_session.py`: inicialização/finalização controlada do QGIS.
 - `geolume_worker/job.py`: contrato do job, métricas e artefatos.
-- `geolume_worker/layout.py`: mapa A4 paisagem.
+- `geolume_worker/layout.py`: mapa A4 (paisagem ou retrato).
+- `geolume_worker/molduras.py`: medidas das molduras, espelhadas em `web/js/prancha.js` e conferidas por `tests/fixtures/molduras.json`.
 - `geolume_worker/memorial.py`: memorial A4 retrato paginado.
 - `geolume_worker/prancha.py`: validação de opções/logo e personalização da prancha.
 - `geolume_worker/camadas.py`: catálogo de camadas e estilos.
@@ -65,6 +69,7 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 ### Persistência e arquivos
 
 - Volume PostgreSQL: `geolume-postgis`.
+- A API e o Celery podem inicializar o esquema no mesmo arranque. `init_db` serializa o DDL e os backfills com um lock transacional do PostgreSQL, liberado somente no commit ou rollback.
 - `/saida/inputs/`: entradas de uploads assíncronos.
 - `/saida/<job_id>/` e estruturas de jobs existentes: artefatos gerados.
 - Artefatos públicos do job concluído: `mapa.pdf`, `memorial.pdf`, `resultado.json`.
@@ -81,7 +86,7 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 
 ## Contratos de saída
 
-`resultado.json` inclui versão do esquema, identificação da entrada/job, propriedades, EPSG de saída, área, perímetro, vértices e métricas. O mapa é A4 paisagem; o memorial é A4 retrato, pode ser paginado e contém rodapé indicando que é preliminar.
+`resultado.json` inclui versão do esquema, identificação da entrada/job, propriedades, EPSG de saída, área, perímetro, vértices e métricas. O mapa é A4 paisagem, ou retrato no layout `retrato`; o memorial é A4 retrato, pode ser paginado e contém rodapé indicando que é preliminar.
 
 Regressão coberta em `worker/tests/test_contrato_artefatos.py`, com a gleba fictícia `gleba_rural_exemplo.geojson` gerada pelo QGIS em pasta temporária: texto do `memorial.pdf` (`pdftotext -layout`) igual a `fixtures/memorial_gleba_6v.txt`; `resultado.json` igual a `fixtures/resultado_gleba_6v.json` sem `job_id` e sem os valores de `metricas` (tempo e memória variam); contrato exato do JSON (as 10 chaves na ordem, tipos, `versao_esquema` 1, `pdf_memorial` `memorial.pdf`, `crs_saida` `EPSG:n`, vértices com `id`, `e`, `n`, `azimute`, `distancia_m` e `metricas` com as 4 fases), com chave ausente, chave a mais e tipo trocado recusados; e opções de prancha (projeto, responsável, legenda, estilo, cores, opacidade, logo) sem efeito no memorial nem no JSON. Mudança intencional no memorial ou no JSON exige regenerar a referência e revisar o diff.
 
@@ -89,10 +94,13 @@ Regressão coberta em `worker/tests/test_contrato_artefatos.py`, com a gleba fic
 
 - Sessão opaca em cookie `HttpOnly`, `Secure`, `SameSite=Lax`; somente hash do token no banco.
 - Senhas com hash scrypt e bloqueio após tentativas inválidas.
+- Todo POST e DELETE exige `X-GeoLume-CSRF: 1` e validação de `Origin` quando presente.
+- Jobs e artefatos respeitam usuário/tenant; inexistente e não autorizado respondem 404.
 - Todo POST exige `X-GeoLume-CSRF: 1` e validação de `Origin` quando presente.
 - Jobs e artefatos respeitam usuário/tenant; inexistente e não autorizado respondem 404. Coberto contra o PostgreSQL real (schema `itest_*`, `JOB_ACCESS` de verdade): dono e administrador do mesmo tenant acessam status, os 3 downloads, GeoJSON e logo; colega do mesmo tenant, membro de outro tenant com o mesmo `user_id` e administrador de outro tenant recebem 404 nos 6 recursos, com a mesma resposta de um id inexistente; a listagem só traz o próprio tenant.
 - Uploads são limitados antes e durante a leitura do multipart.
 - Logos são validadas pelo conteúdo, normalizadas para PNG e recebem nome derivado do job.
+- A foto de perfil é validada pelo conteúdo, regravada como PNG novo (sem metadados) e só acessível pelo próprio usuário (`/auth/me/avatar`).
 - Arquivos são abertos com validações contra links simbólicos/hard links.
 - `GET /jobs/{task_id}/input` só serve o upload do próprio job: `input_path` precisa ser `{job_id}-{nome}.geojson` direto em `inputs/`, com o `id` do job autorizado, sem link simbólico no nome e com o caminho resolvido igual ao esperado; `input_path` de outro job (mesmo tenant ou não), sem o prefixo, em subpasta ou fora de `inputs/` responde o mesmo 404 genérico.
 

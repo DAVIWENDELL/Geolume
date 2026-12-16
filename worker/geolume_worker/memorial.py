@@ -123,10 +123,35 @@ def memorial_text(summary: ParcelSummary) -> str:
     paragrafos = [
         f"O imóvel denominado {nome}, localizado em {municipio}/{uf}, possui área de "
         f"{summary.area_ha:.4f} hectares e perímetro de {summary.perimetro_m:.2f} metros.",
-        f"As coordenadas abaixo estão expressas em SIRGAS 2000 / UTM, código EPSG:{summary.epsg}.",
-        "A descrição inicia no vértice V1 e segue os vértices na ordem apresentada, retornando ao ponto inicial.",
+        f"As coordenadas estão expressas em SIRGAS 2000 / UTM, código EPSG:{summary.epsg}; "
+        "azimutes de quadrícula e distâncias horizontais em metros.",
+        _percurso(summary),
     ]
     return "\n\n".join(paragrafos)
+
+
+def _coordenadas(vertice) -> str:
+    return f"de coordenadas N {vertice.n:.2f} m e E {vertice.e:.2f} m"
+
+
+def _percurso(summary: ParcelSummary) -> str:
+    """Trecho a trecho, na ordem do quadro: cada vértice leva o azimute e a distância até o seguinte.
+
+    Toda menção a um vértice é seguida de vírgula: uma linha quebrada que comece por ela
+    nunca se confunde com uma linha do quadro de vértices.
+    """
+    vertices = summary.vertices
+    inicio = vertices[0]
+    partes = [f"Inicia-se a descrição deste perímetro no vértice {inicio.id}, {_coordenadas(inicio)};"]
+    for indice, vertice in enumerate(vertices):
+        destino = vertices[(indice + 1) % len(vertices)]
+        trecho = (f"deste, segue com azimute de {vertice.azimute} e distância de {vertice.distancia_m:.2f} m "
+                  f"até o vértice {destino.id},")
+        if destino is inicio:
+            partes.append(f"{trecho} ponto inicial da descrição deste perímetro.")
+        else:
+            partes.append(f"{trecho} {_coordenadas(destino)};")
+    return " ".join(partes)
 
 
 def _linhas_tabela(summary: ParcelSummary) -> list[str]:

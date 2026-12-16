@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsGeometry, QgsProject
 
 from geolume_worker.errors import InvalidInputError
-from geolume_worker.geometry import Vertex, utm_epsg_for, vertex_table
+from geolume_worker.geometry import Vertex, arredondar, utm_epsg_for, vertex_table
 from geolume_worker.input_loader import LoadedInput
 
 
@@ -51,8 +51,8 @@ def process(loaded: LoadedInput) -> ParcelSummary:
         )
     return ParcelSummary(
         epsg=epsg,
-        area_ha=round(geometry_utm.area() / 10_000, 4),
-        perimetro_m=round(geometry_utm.length(), 2),
+        area_ha=arredondar(geometry_utm.area() / 10_000, 4),
+        perimetro_m=arredondar(geometry_utm.length(), 2),
         vertices=vertices,
         geometry_utm=geometry_utm,
         properties=loaded.properties,

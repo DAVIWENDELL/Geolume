@@ -55,7 +55,7 @@ def _logo(tmp_path):
 
 
 def _molduras(layout):
-    return sorted((s for s in layout.items() if isinstance(s, QgsLayoutItemShape) and s.id().startswith("Moldura")),
+    return sorted((s for s in layout.items() if isinstance(s, QgsLayoutItemShape) and s.id() in ("Moldura externa", "Moldura interna")),
                   key=lambda s: s.id())
 
 

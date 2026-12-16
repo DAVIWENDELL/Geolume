@@ -15,11 +15,12 @@ const CSRF_HEADER = "X-GeoLume-CSRF";
  * onde 401 significa credencial errada.
  */
 export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUnauthorized } = {}) {
-  /** `text: true` devolve o corpo bruto em caso de sucesso (erros seguem o formato JSON da API). */
-  async function request(url, init = {}, { text = false, isLogin = false } = {}) {
+  /** `text: true` devolve o corpo como texto e `blob: true` como Blob (bytes intactos) em caso de
+   *  sucesso; erros seguem o formato JSON da API. */
+  async function request(url, init = {}, { text = false, blob = false, isLogin = false } = {}) {
     let response;
-    if (init.method === "POST") {
-      // Todo POST leva o header próprio: formulário de outro site não consegue enviá-lo.
+    if (init.method === "POST" || init.method === "DELETE") {
+      // Todo POST/DELETE leva o header próprio: formulário de outro site não consegue enviá-lo.
       init = { ...init, headers: { ...init.headers, [CSRF_HEADER]: "1" } };
     }
     try {
@@ -27,9 +28,9 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
     } catch {
       throw new ApiError("API indisponível", 0);
     }
-    if (text && response.ok) {
+    if ((text || blob) && response.ok) {
       try {
-        return await response.text();
+        return await (blob ? response.blob() : response.text());
       } catch {
         throw new ApiError("API indisponível", 0);
       }
@@ -58,6 +59,13 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
       ),
     logout: () => request("/auth/logout", { method: "POST" }),
     me: () => request("/auth/me"),
+    /** Troca a foto de perfil; devolve { avatar: url versionada }. */
+    enviarAvatar(foto) {
+      const form = new FormData();
+      form.append("foto", foto, foto.name);
+      return request("/auth/me/avatar", { method: "POST", body: form });
+    },
+    removerAvatar: () => request("/auth/me/avatar", { method: "DELETE" }),
     /** Catálogo de camadas e estilos; 401 passa pelo onUnauthorized como qualquer outra rota. */
     getCamadas: () => request("/camadas"),
     /** prancha: { fields: [[campo, valor]], logo: File | null }; sem ela, só o GeoJSON vai. */
@@ -71,6 +79,10 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
     getJob: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}`),
     getResult: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}/files/resultado`),
     getInput: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}/input`, undefined, { text: true }),
+    /** GeoJSON original do job, com os mesmos bytes, para uma nova versão. */
+    getInputArquivo: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}/input`, undefined, { blob: true }),
+    /** Logo do job (PNG já normalizado pelo servidor). */
+    getLogo: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}/logo`, undefined, { blob: true }),
     async listJobs(limit = 20) {
       const body = await request(`/jobs?limit=${limit}`);
       return Array.isArray(body.jobs) ? body.jobs : [];

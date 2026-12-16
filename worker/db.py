@@ -64,6 +64,9 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES users(id);
 CREATE INDEX IF NOT EXISTS jobs_tenant_owner_idx ON jobs (tenant_id, owner_id, created_at DESC);
 -- Opções da prancha (mapa.pdf); nulo = prancha padrão, inclusive nos jobs antigos.
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS prancha JSONB;
+-- Foto de perfil já normalizada (PNG 256 px); nulo = sem foto. A data versiona a URL.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_png BYTEA;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_updated_at TIMESTAMPTZ;
 -- Início real da execução (regra de job preso); nulo nos jobs antigos, sem backfill.
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;
 """
@@ -92,13 +95,11 @@ def init_db(retries: int = 30) -> None:
     for tentativa in range(retries):
         try:
             with connect() as conn, conn.cursor() as cur:
-                cur.execute("SELECT pg_advisory_lock(731942)")
-                try:
-                    cur.execute(SCHEMA)
-                    cur.execute(BACKFILL_INPUT_PATH, (LEGACY_INPUTS_PREFIX,))
-                    cur.execute(BACKFILL_TENANT)
-                finally:
-                    cur.execute("SELECT pg_advisory_unlock(731942)")
+                # O próximo inicializador só pode executar DDL após commit/rollback.
+                cur.execute("SELECT pg_advisory_xact_lock(731942)")
+                cur.execute(SCHEMA)
+                cur.execute(BACKFILL_INPUT_PATH, (LEGACY_INPUTS_PREFIX,))
+                cur.execute(BACKFILL_TENANT)
             return
         except psycopg2.OperationalError:
             if tentativa == retries - 1:
@@ -268,6 +269,33 @@ def set_active(user_id: str, active: bool) -> None:
     with connect() as conn, conn.cursor() as cur:
         cur.execute("UPDATE users SET active = %s WHERE id = %s", (active, user_id))
         cur.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
+
+
+def set_avatar(user_id: str, png: bytes | None, now: datetime) -> None:
+    """Grava a foto normalizada; None remove a foto."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE users SET avatar_png = %s, avatar_updated_at = %s WHERE id = %s",
+            (psycopg2.Binary(png) if png is not None else None, now if png is not None else None, user_id),
+        )
+
+
+def get_avatar(user_id: str) -> dict[str, object] | None:
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT avatar_png, avatar_updated_at FROM users WHERE id = %s AND avatar_png IS NOT NULL",
+            (user_id,),
+        )
+        row = cur.fetchone()
+    return {"png": bytes(row[0]), "updated_at": row[1]} if row else None
+
+
+def get_avatar_updated_at(user_id: str) -> datetime | None:
+    """Só a versão da foto, sem trazer os bytes."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute("SELECT avatar_updated_at FROM users WHERE id = %s AND avatar_png IS NOT NULL", (user_id,))
+        row = cur.fetchone()
+    return row[0] if row else None
 
 
 def claim_login_attempt(user_id: str) -> bool:

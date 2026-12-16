@@ -27,8 +27,12 @@ function baseInicial(catalogo) {
  * onChange({ visible, view, tilesFailed }) roda a cada mudança, para o painel e a legenda.
  * view = { base, polygon, opacity } vale para todas as geometrias até o reset; opacity é o
  * alfa da prancha (0–1). catalogo: o de parseCatalogo; até ele chegar (setCatalogo), nenhum tile.
+ * onZoom(nível | null) acompanha o zoom; rodaDoMouse() diz, ao criar o mapa, se a roda dá zoom.
  */
-export function createMapView(container, { leaflet, onChange = () => {}, catalogo = CATALOGO_VAZIO } = {}) {
+export function createMapView(
+  container,
+  { leaflet, onChange = () => {}, onZoom = () => {}, rodaDoMouse = () => false, catalogo = CATALOGO_VAZIO } = {},
+) {
   const lib = () => leaflet ?? globalThis.L;
   let cat = catalogoOuVazio(catalogo);
   let map = null;
@@ -40,6 +44,12 @@ export function createMapView(container, { leaflet, onChange = () => {}, catalog
   let view = viewPadrao();
   let baseEscolhida = false; // o usuário trocou o mapa-base: catálogo novo não passa por cima
   let tilesFailed = false;
+  let enquadrado = false; // ninguém mexeu no mapa desde o último enquadramento
+
+  // Arrastar, clicar no zoom, rolar ou usar o teclado: a partir daí a posição é do usuário.
+  for (const tipo of ["pointerdown", "wheel", "keydown"]) {
+    container.addEventListener?.(tipo, () => { enquadrado = false; }, { passive: true });
+  }
 
   const state = () => ({ visible: !container.hidden, view: { ...view }, tilesFailed });
   const changed = () => onChange(state());
@@ -89,7 +99,15 @@ export function createMapView(container, { leaflet, onChange = () => {}, catalog
     map = tiles = layer = bounds = null;
     tilesFailed = false;
     container.hidden = true;
+    onZoom(null);
   }
+
+  function enquadrar(opcoes = {}) {
+    map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18, ...opcoes });
+    enquadrado = true;
+  }
+
+  const pronto = () => Boolean(map && bounds && !container.hidden);
 
   function applyPolygon() {
     if (!layer) return;
@@ -118,7 +136,8 @@ export function createMapView(container, { leaflet, onChange = () => {}, catalog
       try {
         container.hidden = false;
         if (!map) {
-          map = L.map(container, { scrollWheelZoom: false });
+          map = L.map(container, { scrollWheelZoom: rodaDoMouse() });
+          map.on?.("zoomend", () => onZoom(map.getZoom()));
           const poligono = cat.camadas.find((c) => c.id === "poligono");
           pane(PANE_POLIGONO, Z_POLIGONO + Math.max(0, ordemDe(poligono)));
           applyBase();
@@ -128,7 +147,8 @@ export function createMapView(container, { leaflet, onChange = () => {}, catalog
         bounds = nextBounds;
         applyPolygon();
         map.invalidateSize();
-        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 });
+        enquadrar();
+        if (map.getZoom) onZoom(map.getZoom()); // mesmo nível de antes não dispara zoomend
       } catch {
         discard(); // a tela segue sem mapa, como se o Leaflet não tivesse carregado
         changed();
@@ -176,13 +196,38 @@ export function createMapView(container, { leaflet, onChange = () => {}, catalog
 
     /** Enquadra a geometria atual (mesmo com o polígono oculto). */
     fit() {
-      if (!map || !bounds || container.hidden) return false;
+      if (!pronto()) return false;
       try {
-        map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18 });
+        enquadrar();
       } catch {
         return false;
       }
       return true;
+    },
+
+    /** Leva a geometria para o meio do mapa sem mudar o zoom. */
+    center() {
+      if (!pronto()) return false;
+      const [[sul, oeste], [norte, leste]] = bounds;
+      map.panTo([(sul + norte) / 2, (oeste + leste) / 2]);
+      enquadrado = false;
+      return true;
+    },
+
+    /** Um passo de zoom: positivo aproxima, negativo afasta. */
+    zoomBy(passo) {
+      if (!pronto()) return false;
+      if (passo > 0) map.zoomIn();
+      else map.zoomOut();
+      enquadrado = false;
+      return true;
+    },
+
+    /** O contêiner mudou de tamanho (painel aberto ou fechado): se ninguém mexeu no mapa, enquadra de novo. */
+    resize() {
+      if (!pronto()) return;
+      map.invalidateSize({ animate: false });
+      if (enquadrado) enquadrar({ animate: false });
     },
 
     clear() {
@@ -190,6 +235,7 @@ export function createMapView(container, { leaflet, onChange = () => {}, catalog
       layer = null;
       bounds = null;
       container.hidden = true;
+      onZoom(null);
       changed();
     },
 

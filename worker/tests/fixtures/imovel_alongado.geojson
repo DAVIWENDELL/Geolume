@@ -1,0 +1,43 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "nome_imovel": "Faixa Fictícia do Córrego Comprido",
+        "proprietario": "Proprietário fictício",
+        "municipio": "Brasília",
+        "uf": "DF",
+        "matricula": "FICT-0002",
+        "tipo": "Faixa de servidão"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [
+              -47.865051,
+              -15.7872485
+            ],
+            [
+              -47.8345939,
+              -15.7734892
+            ],
+            [
+              -47.834949,
+              -15.7727515
+            ],
+            [
+              -47.8654061,
+              -15.7865108
+            ],
+            [
+              -47.865051,
+              -15.7872485
+            ]
+          ]
+        ]
+      }
+    }
+  ]
+}

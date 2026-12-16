@@ -79,11 +79,11 @@ def test_cor_invalida_e_recusada(valor):
     assert erro.value.codigo == "cor_invalida"
 
 
-MENSAGEM_LEGENDA = "Legenda deve ser 'nenhuma', 'lateral' ou 'inferior'."
+MENSAGEM_LEGENDA = "Layout da prancha inválido."
 
 
-@pytest.mark.parametrize("valor", ["nenhuma", "lateral", "inferior"])
-def test_aceita_os_tres_layouts(valor):
+@pytest.mark.parametrize("valor", ["nenhuma", "lateral", "inferior", "quadros", "largo", "aberto", "retrato", "moderno"])
+def test_aceita_os_layouts(valor):
     assert validar_prancha({"legenda": valor}).legenda == valor
 
 

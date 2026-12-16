@@ -97,7 +97,8 @@ def test_todos_os_vertices_no_memorial(qgis_app, tmp_path, n):
         assert RODAPE in texto_pagina, pagina
     assert _fora(pdf) == []
     assert pdf_verif.sobrepostas(pdf) == []
-    if n <= 14:
+    # A descrição trecho a trecho cresce com os vértices: com 6 ainda cabe tudo em uma página.
+    if n <= 6:
         assert paginas == 1
     if n == 300:
         assert paginas > 1
@@ -154,3 +155,42 @@ def test_identificacao_trata_none_e_valor_esvaziado_como_nao_informado(qgis_app,
     assert "Matrícula: Não informada" in rotulos
     assert "Município/UF: Não informado/Não informado" in rotulos
     assert "None" not in rotulos and "NULL" not in rotulos
+
+
+# ---- Descrição perimetral trecho a trecho ---------------------------------------
+
+
+def _trechos_esperados(summary):
+    vertices = summary.vertices
+    trechos = []
+    for i, v in enumerate(vertices):
+        destino = vertices[(i + 1) % len(vertices)]
+        trechos.append(f"segue com azimute de {v.azimute} e distância de {v.distancia_m:.2f} m até o vértice {destino.id},")
+    return trechos
+
+
+@pytest.mark.parametrize("arquivo", ["gleba_rural_exemplo.geojson", "imovel_muitos_vertices.geojson"])
+def test_descricao_percorre_todos_os_trechos(qgis_app, fixtures_dir, tmp_path, arquivo):
+    summary = process(load_input(fixtures_dir / arquivo))
+    pdf = export_memorial_pdf(summary, tmp_path / "memorial.pdf")
+    # Compara sem espaços e sem o rodapé, que entra no meio de um trecho na virada de página.
+    junto = "".join(pdf_verif.texto(pdf).split()).replace("".join(RODAPE.split()), "")
+    inicio = summary.vertices[0]
+    assert "".join(f"Inicia-se a descrição deste perímetro no vértice V1, de coordenadas "
+                   f"N {inicio.n:.2f} m e E {inicio.e:.2f} m;".split()) in junto
+    posicao = 0
+    for trecho in _trechos_esperados(summary):
+        achado = junto.find("".join(trecho.split()), posicao)
+        assert achado >= 0, trecho  # todos os trechos, na ordem do quadro
+        posicao = achado
+    assert "".join("até o vértice V1, ponto inicial da descrição deste perímetro.".split()) in junto
+    assert _fora(pdf) == []
+    assert pdf_verif.sobrepostas(pdf) == []
+
+
+def test_descricao_cita_coordenadas_de_cada_vertice(qgis_app, fixtures_dir, tmp_path):
+    summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
+    pdf = export_memorial_pdf(summary, tmp_path / "memorial.pdf")
+    junto = "".join(pdf_verif.texto(pdf).split())
+    for v in summary.vertices[1:]:
+        assert "".join(f"vértice {v.id}, de coordenadas N {v.n:.2f} m e E {v.e:.2f} m;".split()) in junto

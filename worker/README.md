@@ -78,6 +78,8 @@ mapa; se o arquivo não existir mais, a tela avisa em vez de quebrar.
   é aberto uma vez (`O_NOFOLLOW`), o descritor é revalidado (caminho real, arquivo
   regular, sem outros hard links) e o corpo sai desse descritor em streaming.
 
+- A fonte Inter (OFL) e os ícones Lucide (ISC) ficam copiados em `web/vendor/inter/` e
+  `web/vendor/lucide/`, com licença e versão.
 - Leaflet 1.9.4 (BSD-2) fica copiado em `web/vendor/leaflet/` (ver `VERSION.txt`);
   se não carregar, a tela funciona sem o mapa.
 - Mapa-base: tiles de `tile.openstreetmap.org`, sem chave, com atribuição
@@ -86,7 +88,7 @@ mapa; se o arquivo não existir mais, a tela avisa em vez de quebrar.
   tiles contratado ou próprio.
 - Os testes E2E substituem só os tiles por um PNG local; a API é sempre a real.
 
-Camadas do mapa (painel acima do mapa, só aparece quando há geometria):
+Camadas do mapa (aba Camadas das propriedades, preenchida quando há geometria):
 
 - O catálogo vem só do servidor: `GET /camadas` (exige sessão, 401 sem ela; mesma
   resposta para qualquer usuário; `Cache-Control: private, max-age=300`) devolve
@@ -112,13 +114,13 @@ Camadas do mapa (painel acima do mapa, só aparece quando há geometria):
 - As escolhas ficam só em memória (sem `localStorage`), valem ao trocar de job e
   voltam ao padrão no logout. Lógica em `web/js/layers.js` (sem DOM) e `web/js/map.js`.
 
-Personalização da prancha ("Personalizar prancha (opcional)", no Novo processamento):
+Personalização da prancha (opcional; layout em Modelos, o resto nas propriedades à direita):
 
 - Campos, todos opcionais: nome do projeto e responsável técnico (até 100
   caracteres, sem quebras de linha nem caracteres de controle), logo da empresa
   (PNG ou JPEG, até 2 MB), cor principal (contorno) e cor de preenchimento
-  (`#RRGGBB`), layout da prancha ("Padrão", "Legenda lateral" ou "Legenda
-  inferior", escolhido em cartões com miniatura), estilo do polígono e opacidade do
+  (`#RRGGBB`), layout da prancha (oito opções, em cartões com
+  o esquema da folha), estilo do polígono e opacidade do
   preenchimento.
 - Estilos (cartões; escolher um preenche as cores, que podem ser trocadas depois e
   mantêm a espessura do estilo): "Padrão" #C80000/#FFC800, 0,6 mm no PDF e 3 px na
@@ -157,19 +159,25 @@ Personalização da prancha ("Personalizar prancha (opcional)", no Novo processa
 
 Layouts da prancha (mapa.pdf):
 
-- Sempre 1 página A4 paisagem, com todo o conteúdo a pelo menos 5 mm da borda e
-  sem rótulos sobrepostos, nos três layouts. "Padrão" é o mapa de antes; "Legenda
+- Sempre 1 página A4, com todo o conteúdo a pelo menos 5 mm da borda e sem rótulos
+  sobrepostos. Os três originais são paisagem: "Padrão" é o mapa de antes; "Legenda
   lateral" põe a legenda na coluna direita, abaixo da escala; "Legenda inferior"
   põe a legenda abaixo do mapa, ao lado da tabela. As fontes não diminuem.
+- Molduras (`geolume_worker/molduras.py`), também no campo `legenda`: `quadros`
+  (Quadros à direita), `largo` (Mapa largo), `aberto` (Mapa aberto, sem tabela: os
+  vértices ficam só no memorial), `retrato` (Mapa alto, A4 retrato) e `moderno`
+  (Moderno, com faixa verde no título). Todas têm legenda e escala numérica,
+  arredondada para cima com dois algarismos. A barra de escala reduz o número de
+  segmentos quando os números não cabem entre as marcas (mínimo de 1,5 mm entre eles). Em coluna estreita a tabela traz só E e N;
+  azimute e distância ficam no memorial.
 - Tabela de vértices: entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
   vértices no memorial descritivo." A lista completa fica sempre no memorial.
 - Propriedades longas do GeoJSON são cortadas com "…" na largura da coluna, só no
   mapa; no memorial saem inteiras (quebradas em linhas) e o `resultado.json`
   guarda o valor original, sem alteração.
-- Layout inválido é recusado com mensagem fixa, sem ecoar o valor: 422 "Legenda
-  deve ser 'nenhuma', 'lateral' ou 'inferior'." na API e "Layout da prancha
-  inválido." no navegador (nenhum envio sai). O worker revalida.
+- Layout inválido é recusado com mensagem fixa, sem ecoar o valor: "Layout da prancha
+  inválido.", com 422 na API e antes do envio no navegador. O worker revalida.
 
 Memorial paginado (memorial.pdf):
 
@@ -179,8 +187,12 @@ Memorial paginado (memorial.pdf):
 - Quadro de vértices e descrição continuam na página seguinte quando não cabem:
   todos os vértices, em ordem, sem repetir nem perder; a continuação do quadro
   tem o título "Quadro de vértices (continuação)" e o cabeçalho da tabela. Um
-  título de seção nunca fica sozinho no fim da página. Com 300 vértices são 5
-  páginas.
+  título de seção nunca fica sozinho no fim da página.
+- Descrição perimetral trecho a trecho: começa no V1 com as coordenadas N e E e,
+  para cada vértice, "deste, segue com azimute de … e distância de … m até o
+  vértice Vk, de coordenadas N … m e E … m;", fechando em "até o vértice V1, ponto
+  inicial da descrição deste perímetro.". Azimute e distância são os do quadro.
+  Com 6 vértices cabe em uma página; acima disso continua nas páginas seguintes.
 
 Textos no PDF (mapa e memorial):
 
@@ -198,6 +210,9 @@ Textos no PDF (mapa e memorial):
 
 Sessão própria com cookie opaco, guardada no PostgreSQL. Sem sessão, só `/health`
 e os arquivos estáticos da tela respondem; a autorização é feita no backend.
+Os arquivos da tela (`worker/web`) saem com `Cache-Control: no-cache` (`web_estatico.py`):
+o navegador revalida pelo ETag (304 quando nada mudou), então mudanças no HTML/CSS/JS
+aparecem num recarregamento normal, sem Ctrl+F5.
 `/docs`, `/redoc` e `/openapi.json` estão desligados (404).
 
 - Usuários são criados pela linha de comando, dentro do contêiner `api`. A senha
@@ -229,8 +244,34 @@ e os arquivos estáticos da tela respondem; a autorização é feita no backend.
   mapa, histórico e detalhe.
 - Login: 5 senhas erradas seguidas bloqueiam o usuário por 15 min; a mensagem é
   sempre "E-mail ou senha inválidos".
-- CSRF: todo `POST` exige o cabeçalho `X-GeoLume-CSRF: 1` e, se houver `Origin`,
-  que ele seja a própria API; senão 403 "Requisição recusada".
+- CSRF: todo `POST` e `DELETE` exige o cabeçalho `X-GeoLume-CSRF: 1` e, se houver
+  `Origin`, que ele seja a própria API; senão 403 "Requisição recusada".
+- `POST /auth/login` e `GET /auth/me` devolvem `email`, `role` e `avatar` (URL da
+  foto de perfil, versionada pela data da troca, ou `null` sem foto).
+- Foto de perfil (menu do perfil na tela): sempre a do usuário da sessão, nunca por
+  id na URL. `GET /auth/me/avatar` devolve o PNG (`Cache-Control: private,
+  max-age=86400`, `nosniff`) ou 404 "Foto não disponível"; `POST /auth/me/avatar`
+  (multipart, campo `foto`) troca a foto; `DELETE /auth/me/avatar` remove (204).
+  O servidor aceita só PNG ou JPEG reais (`avatar.py`, mesmas defesas da logo:
+  dimensões conferidas antes de decodificar) de até 2 MB (413 "Foto maior que 2 MB.",
+  também checado antes do multipart), recorta em quadrado e grava só um PNG novo de
+  256 px, sem metadados, em `users.avatar_png` (`users.avatar_updated_at` versiona a
+  URL). Arquivo inválido: 422 `avatar_invalido: …` ou `avatar_dimensoes: …`.
+- Acessibilidade (mesmo menu): tamanho do texto (100/115/130 %), tema (Claro,
+  Escuro ou Automático), alto contraste, foco bem visível e atalhos de teclado.
+  Ficam só no navegador (`localStorage`, chave `geolume.acessibilidade`) e são
+  aplicados como `data-texto`, `data-tema`, `data-contraste` e `data-foco` no
+  `<html>`; com o armazenamento bloqueado, valem até recarregar. O tema é aplicado
+  antes da primeira pintura por `web/tema-inicial.js`; a folha da pré-visualização
+  segue clara em qualquer tema (é o `mapa.pdf`). Um botão sol/lua na barra
+  superior troca claro/escuro num clique.
+- Atalhos de teclado (`web/js/atalhos.js`, lista na Ajuda): Ctrl+Enter processa;
+  P, M, H e ? abrem Projeto, Modelos, Histórico e Ajuda; E enquadra o polígono;
+  V liga a pré-visualização. As letras não valem em campos de texto e a chave
+  "Atalhos de teclado" desliga todos.
+- Campos com erro recebem `aria-invalid` e a mensagem em `aria-describedby`
+  (login, prancha e arquivo enviado); o primeiro Tab da página é "Pular para o
+  conteúdo".
 - Demonstração só em `localhost`: o `docker-compose.yml` publica a API em
   `127.0.0.1:8000` (o navegador aceita cookie Secure em `http://localhost`).
   Acesso pela rede local fica para a etapa com HTTPS.
@@ -268,6 +309,9 @@ enviam jobs de verdade. O `global-setup.mjs` cria ou redefine três usuários
 exclusivos do teste local (`e2e-admin@`, `e2e-a@` e `e2e-b@geolume.test`) com
 senhas aleatórias a cada execução, passadas ao `users.py` pelo stdin, e grava
 sessões e senhas em `tests-web/.auth/`, que fica fora do Git.
+
+Se a variável `NODE_ENV=production` estiver definida no Windows, o npm pula as
+dependências de desenvolvimento (o Playwright); use `npm install --include=dev`.
 
 ```powershell
 cd tests-web

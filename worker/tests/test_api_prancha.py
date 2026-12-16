@@ -158,7 +158,7 @@ def test_legenda_inferior_vai_ao_banco_e_a_fila(api):
 def test_legenda_adulterada_tem_mensagem_fixa(api):
     status, corpo, _ = enviar(api, {"legenda": "<script>topo</script>"}, logo=("logo.png", png()))
     assert status == 422
-    assert corpo["detail"] == "legenda_invalida: Legenda deve ser 'nenhuma', 'lateral' ou 'inferior'."
+    assert corpo["detail"] == "legenda_invalida: Layout da prancha inválido."
     sem_sobras(api)
 
 

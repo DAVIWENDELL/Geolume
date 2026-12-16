@@ -63,6 +63,7 @@ def banco(api, monkeypatch):
     monkeypatch.setattr(api, "reset_login_failures", lambda uid: estado["resets"].append(uid))
     monkeypatch.setattr(api, "create_session", create_session)
     monkeypatch.setattr(api, "get_session_user", get_session_user)
+    monkeypatch.setattr(api, "get_avatar_updated_at", lambda uid: None)
     monkeypatch.setattr(api, "touch_session", lambda digest, now: estado["touches"].append((digest, now)))
     monkeypatch.setattr(api, "delete_session", lambda digest: estado["sessions"].pop(digest, None))
     return estado
@@ -116,7 +117,7 @@ def test_health_publico_sem_detalhes_internos(api, monkeypatch):
 
 def test_login_define_cookie_httponly_secure_lax_12h(api, banco):
     corpo, cookie, token = entrar(api)
-    assert corpo == {"email": "ana@geolume.test", "role": "member"}
+    assert corpo == {"email": "ana@geolume.test", "role": "member", "avatar": None}
     atributos = cookie.lower()
     assert cookie.startswith("geolume_session=")
     for parte in ("httponly", "secure", "samesite=lax", "path=/", f"max-age={12 * 3600}"):
@@ -227,7 +228,7 @@ def test_logout_apaga_sessao_e_cookie(api, banco):
 
 def test_me(api, banco):
     _, _, token = entrar(api)
-    assert api.me(api.current_user(req(cookie=token))) == {"email": "ana@geolume.test", "role": "member"}
+    assert api.me(api.current_user(req(cookie=token))) == {"email": "ana@geolume.test", "role": "member", "avatar": None}
 
 
 def test_require_admin_403_para_membro(api):
