@@ -25,6 +25,61 @@ def test_run_job_gera_artefatos(qgis_app, fixtures_dir, tmp_path):
     assert result.peak_rss_mb > 0
 
 
+def test_artefatos_reais_do_qgis_passam_na_integridade(qgis_app, fixtures_dir, tmp_path):
+    import integridade
+
+    result = run_job(fixtures_dir / "lote_simples.geojson", tmp_path / "saida", job_id="real",
+                     prancha={"projeto": "Loteamento Sol", "legenda": "lateral"})
+    assert integridade.conferir_artefatos(tmp_path / "saida", "real") == {"ok": True, "motivos": {}}
+    assert sorted(p.name for p in result.pdf_path.parent.iterdir()) == ["mapa.pdf", "memorial.pdf", "resultado.json"]
+
+
+def test_copia_estragada_de_um_job_real_e_recusada_e_o_original_continua_valido(qgis_app, fixtures_dir, tmp_path):
+    """Destrutivo só na cópia: o caso real de 2026-10-01 (mesmo tamanho, só bytes zero)."""
+    import shutil
+
+    import integridade
+
+    run_job(fixtures_dir / "lote_simples.geojson", tmp_path / "saida", job_id="real")
+    copia = tmp_path / "copia"
+    shutil.copytree(tmp_path / "saida" / "real", copia / "real")
+    for nome in ("mapa.pdf", "memorial.pdf", "resultado.json"):
+        tamanho = (copia / "real" / nome).stat().st_size
+        (copia / "real" / nome).write_bytes(b"\x00" * tamanho)
+    assert integridade.conferir_artefatos(copia, "real") == {"ok": False, "motivos": {
+        "mapa.pdf": "sem_cabecalho_pdf", "memorial.pdf": "sem_cabecalho_pdf", "resultado.json": "json_invalido"}}
+    assert integridade.conferir_artefatos(tmp_path / "saida", "real")["ok"] is True
+
+
+def _poligono_metrico(tmp_path, nome, pontos_m):
+    """GeoJSON perto de Brasília com os vértices dados em metros relativos (aproximação local)."""
+    lon, lat = -47.9, -15.8
+    anel = [[lon + x / 107_000, lat + y / 111_000] for x, y in pontos_m]
+    entrada = tmp_path / "entradas" / f"{nome}.geojson"
+    entrada.parent.mkdir(exist_ok=True)
+    entrada.write_text(json.dumps({"type": "FeatureCollection", "features": [{
+        "type": "Feature", "properties": {},
+        "geometry": {"type": "Polygon", "coordinates": [anel + anel[:1]]}}]}), encoding="utf-8")
+    return entrada
+
+
+@pytest.mark.parametrize("nome, pontos_m, zeros", [
+    ("quadrado_0_4m", [(0, 0), (0.4, 0), (0.4, 0.4), (0, 0.4)], {"area_ha"}),
+    ("vertices_a_3mm", [(0, 0), (10, 0), (10.003, 0), (10, 10), (0, 10)], {"distancia_m"}),
+    ("quadrado_1mm", [(0, 0), (0.001, 0), (0.001, 0.001), (0, 0.001)], {"area_ha", "perimetro_m", "distancia_m"}),
+])
+def test_zeros_do_arredondamento_do_produtor_passam_na_integridade(qgis_app, tmp_path, nome, pontos_m, zeros):
+    """Entrada válida, valores arredondados a 0.0 pelo próprio run_job: o job tem de poder concluir."""
+    import integridade
+
+    run_job(_poligono_metrico(tmp_path, nome, pontos_m), tmp_path / "saida", job_id=nome)
+    dados = json.loads((tmp_path / "saida" / nome / "resultado.json").read_text(encoding="utf-8"))
+    vistos = {campo for campo in ("area_ha", "perimetro_m") if dados[campo] == 0.0}
+    vistos |= {"distancia_m"} if any(v["distancia_m"] == 0.0 for v in dados["vertices"]) else set()
+    assert vistos == zeros  # o caso exercita mesmo o zero que diz exercitar
+    assert integridade.conferir_artefatos(tmp_path / "saida", nome) == {"ok": True, "motivos": {}}
+
+
 def test_run_job_job_id_explicito(qgis_app, fixtures_dir, tmp_path):
     result = run_job(fixtures_dir / "lote_simples.geojson", tmp_path, job_id="abc")
     assert result.job_id == "abc"
@@ -67,8 +122,9 @@ def _pdf_texto(pdf):
 
 
 def _pdf_imagens(pdf):
+    """Imagens raster além da marca do GeoLume (sempre presente: imagem + máscara alfa)."""
     saida = subprocess.run(["pdfimages", "-list", str(pdf)], capture_output=True, text=True, check=True).stdout
-    return len(saida.splitlines()) - 2
+    return len(saida.splitlines()) - 2 - 2
 
 
 def _gravar_logo(tmp_path, job_id):
@@ -172,3 +228,60 @@ def test_estilo_e_alfa_nao_mudam_o_memorial(qgis_app, fixtures_dir, tmp_path):
 
     assert texto(estilizado.memorial_path) == texto(padrao.memorial_path)
     assert "Legenda" not in texto(estilizado.memorial_path)
+
+
+def test_run_job_arquivo_vazio_falha_com_causa_clara_sem_pasta(qgis_app, tmp_path):
+    entrada = tmp_path / "entrada" / "vazio.geojson"
+    entrada.parent.mkdir()
+    entrada.write_bytes(b"")
+    saida = tmp_path / "saida"
+    with pytest.raises(InvalidInputError) as exc:
+        run_job(entrada, saida, job_id="vazio")
+    assert str(exc.value) == "json_invalido: O arquivo está vazio."
+    assert not (saida / "vazio").exists()  # nenhum mapa.pdf, memorial.pdf ou resultado.json parcial
+
+
+@pytest.mark.parametrize("anel, crs, codigo", [
+    ([[-80.0, 95.0], [-79.99, 95.0], [-79.99, 95.01], [-80.0, 95.0]], None, "coordenada_invalida"),
+    ([[200.0, -15.0], [200.01, -15.0], [200.01, -14.99], [200.0, -15.0]], None, "coordenada_invalida"),
+    ([[-47.9, -15.8], [-47.89, -15.8], [-47.89, -15.79], [-47.9, -15.8]],
+     {"type": "name", "properties": {"name": "EPSG:999999"}}, "crs_nao_suportado"),
+    ([[-47.9, -15.8], [-20.0, -15.8], [-20.0, -15.7], [-47.9, -15.7], [-47.9, -15.8]], None, "fora_da_cobertura"),
+])
+def test_run_job_coordenada_invalida_falha_sem_artefatos(qgis_app, tmp_path, anel, crs, codigo):
+    dados = {
+        "type": "FeatureCollection",
+        "features": [{"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [anel]}}],
+    }
+    if crs:
+        dados["crs"] = crs
+    entrada = tmp_path / "entrada" / "coord.geojson"
+    entrada.parent.mkdir()
+    entrada.write_text(json.dumps(dados), encoding="utf-8")
+    saida = tmp_path / "saida"
+    with pytest.raises(InvalidInputError) as exc:
+        run_job(entrada, saida, job_id="coord")
+    assert exc.value.codigo == codigo
+    assert str(exc.value) == f"{codigo}: {exc.value.mensagem}"
+    assert not (saida / "coord").exists()  # nenhum mapa.pdf, memorial.pdf ou resultado.json parcial
+
+
+@pytest.mark.parametrize("anel, final", [
+    ([[-47.9, -15.8], [-47.899999998, -15.8], [-47.9, -15.799999998], [-47.9, -15.8]],
+     "resta 1 vértice; é necessário pelo menos 3."),
+    ([[-47.9, -15.8], [-47.899999998, -15.8], [-47.89999, -15.79999], [-47.9, -15.8]],
+     "restam 2 vértices; são necessários pelo menos 3."),
+], ids=["colapsa-em-1", "colapsa-em-2"])
+def test_run_job_poligono_submilimetrico_falha_com_codigo_sem_artefatos(qgis_app, tmp_path, anel, final):
+    """Antes virava artefato_invalido (tabela com 1 ou 2 vértices) e o cliente via só a falha genérica."""
+    entrada = tmp_path / "entrada" / "pequeno.geojson"
+    entrada.parent.mkdir()
+    entrada.write_text(json.dumps({"type": "Polygon", "coordinates": [anel]}), encoding="utf-8")
+    saida = tmp_path / "saida"
+    with pytest.raises(InvalidInputError) as exc:
+        run_job(entrada, saida, job_id="pequeno")
+    assert str(exc.value) == (
+        "poligono_muito_pequeno: O polígono é pequeno demais: após arredondar as coordenadas para milímetros, " + final
+    )
+    assert str(tmp_path) not in str(exc.value) and "Traceback" not in str(exc.value)
+    assert not (saida / "pequeno").exists()  # nenhum mapa.pdf, memorial.pdf ou resultado.json parcial

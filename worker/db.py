@@ -64,6 +64,8 @@ ALTER TABLE jobs ADD COLUMN IF NOT EXISTS owner_id TEXT REFERENCES users(id);
 CREATE INDEX IF NOT EXISTS jobs_tenant_owner_idx ON jobs (tenant_id, owner_id, created_at DESC);
 -- Opções da prancha (mapa.pdf); nulo = prancha padrão, inclusive nos jobs antigos.
 ALTER TABLE jobs ADD COLUMN IF NOT EXISTS prancha JSONB;
+-- Início real da execução (regra de job preso); nulo nos jobs antigos, sem backfill.
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ;
 """
 
 # Jobs anteriores à autenticação entram no tenant demo e ficam sem dono:
@@ -132,6 +134,8 @@ def update_job(job_id: str, status: str, **fields: str | None) -> None:
     allowed = {"mapa_path", "memorial_path", "resultado_path", "erro", "completed_at"}
     updates = {key: value for key, value in fields.items() if key in allowed}
     updates["status"] = status
+    if status == "started":
+        updates["started_at"] = datetime.now(timezone.utc)
     if status in {"completed", "failed"}:
         updates["completed_at"] = datetime.now(timezone.utc)
     assignments = ", ".join(f"{key} = %s" for key in updates)
@@ -140,6 +144,72 @@ def update_job(job_id: str, status: str, **fields: str | None) -> None:
             f"UPDATE jobs SET {assignments} WHERE id = %s",
             (*updates.values(), job_id),
         )
+
+
+def iniciar_job(job_id: str) -> bool:
+    """started só a partir de queued: job já recuperado (failed), completed ou já started não é retomado."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE jobs SET status = 'started', started_at = %s WHERE id = %s AND status = 'queued' RETURNING id",
+            (datetime.now(timezone.utc), job_id),
+        )
+        return cur.fetchone() is not None
+
+
+def falhar_job(job_id: str, erro: str) -> bool:
+    """failed só a partir de started: a primeira causa gravada (ex.: job_expirado) não é sobrescrita."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """UPDATE jobs SET status = 'failed', erro = %s, completed_at = %s
+               WHERE id = %s AND status = 'started' RETURNING id""",
+            (erro, datetime.now(timezone.utc), job_id),
+        )
+        return cur.fetchone() is not None
+
+
+def falhar_enfileiramento(job_id: str, erro: str) -> bool:
+    """failed da API só a partir de queued: o Celery pode já ter iniciado ou concluído o job."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """UPDATE jobs SET status = 'failed', erro = %s, completed_at = %s
+               WHERE id = %s AND status = 'queued' RETURNING id""",
+            (erro, datetime.now(timezone.utc), job_id),
+        )
+        return cur.fetchone() is not None
+
+
+def concluir_job(job_id: str, mapa_path: str, memorial_path: str, resultado_path: str) -> bool:
+    """completed só a partir de started: um job já failed (recuperação) ou completed não é sobrescrito."""
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            """UPDATE jobs SET status = 'completed', mapa_path = %s, memorial_path = %s, resultado_path = %s,
+               completed_at = %s WHERE id = %s AND status = 'started' RETURNING id""",
+            (mapa_path, memorial_path, resultado_path, datetime.now(timezone.utc), job_id),
+        )
+        return cur.fetchone() is not None
+
+
+# Marco que a regra de job preso usou para cada status; queued só expira enquanto não tem tarefa.
+_MARCO_EXPIRACAO = {
+    "queued": "created_at = %s AND created_at < %s AND (task_id IS NULL OR task_id = '')",
+    "started": "started_at = %s AND started_at < %s",
+}
+
+
+def marcar_job_expirado(job_id: str, status: str, marco: datetime, expirado_antes: datetime, erro: str) -> bool:
+    """Marca failed só se o job ainda estiver como foi lido (status e marco) e ainda expirado.
+
+    Um único UPDATE: o lock de linha serializa recuperadores simultâneos e só um recebe True.
+    """
+    if status not in _MARCO_EXPIRACAO:
+        raise ValueError(f"status que não expira: {status}")
+    with connect() as conn, conn.cursor() as cur:
+        cur.execute(
+            f"""UPDATE jobs SET status = 'failed', erro = %s, completed_at = %s
+               WHERE id = %s AND status = '{status}' AND {_MARCO_EXPIRACAO[status]} RETURNING id""",
+            (erro, datetime.now(timezone.utc), job_id, marco, expirado_antes),
+        )
+        return cur.fetchone() is not None
 
 
 def _access(user: dict) -> tuple[str, str, str]:

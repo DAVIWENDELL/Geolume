@@ -201,3 +201,170 @@ def test_get_session_user_junta_usuario(executed):
     for coluna in ("s.user_id", "s.last_seen_at", "s.expires_at", "u.email", "u.tenant_id", "u.role", "u.active"):
         assert coluna in sql
     assert params == ("h1",)
+
+
+# ---- started_at: início real da execução (regra de job preso) ----------------
+
+
+def test_init_db_adiciona_started_at_sem_preencher_jobs_antigos(executed):
+    db.init_db(retries=1)
+    corpo = " ".join(sql for sql, _ in executed)
+    assert "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS started_at TIMESTAMPTZ" in corpo
+    assert not [sql for sql, _ in executed if "SET started_at" in sql]  # legado fica nulo, não inventa início
+
+
+def test_update_job_started_grava_started_at(executed):
+    db.update_job("j-1", "started")
+    sql, params = executed[-1]
+    assert sql.startswith("UPDATE jobs SET ") and sql.endswith(" WHERE id = %s")
+    campos = dict(zip([c.split(" = ")[0] for c in sql[len("UPDATE jobs SET "):-len(" WHERE id = %s")].split(", ")],
+                      params))
+    assert campos["status"] == "started"
+    assert campos["started_at"].tzinfo is not None
+    assert "completed_at" not in campos
+    assert params[-1] == "j-1"
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_update_job_terminal_nao_mexe_em_started_at(executed, status):
+    db.update_job("j-1", status)
+    sql, _ = executed[-1]
+    assert "started_at" not in sql
+    assert "completed_at = %s" in sql
+
+
+# ---- Recuperação de job expirado: UPDATE condicional ---------------------------
+
+
+class CursorComLinha(FakeCursor):
+    def __init__(self, log, linha):
+        super().__init__(log)
+        self.linha = linha
+
+    def fetchone(self):
+        return self.linha
+
+
+def _conexao_com_linha(monkeypatch, linha):
+    log = []
+
+    class Conn(FakeConn):
+        def cursor(self, **kwargs):
+            return CursorComLinha(self.log, linha)
+
+    monkeypatch.setattr(db, "connect", lambda: Conn(log))
+    return log
+
+
+def test_marcar_started_expirado_so_se_status_e_started_at_forem_os_lidos(monkeypatch):
+    from datetime import datetime, timezone
+
+    log = _conexao_com_linha(monkeypatch, ("j-1",))
+    inicio = datetime(2026, 10, 8, 10, 0, tzinfo=timezone.utc)
+    limite = datetime(2026, 10, 8, 11, 30, tzinfo=timezone.utc)
+    assert db.marcar_job_expirado("j-1", "started", inicio, limite, "job_expirado: x") is True
+    sql, params = log[-1]
+    assert sql.startswith("UPDATE jobs SET status = 'failed', erro = %s, completed_at = %s WHERE id = %s")
+    assert "AND status = 'started' AND started_at = %s AND started_at < %s" in sql
+    assert sql.endswith("RETURNING id")
+    assert params[0] == "job_expirado: x" and params[1].tzinfo is not None
+    assert params[2:] == ("j-1", inicio, limite)
+
+
+def test_marcar_queued_expirado_exige_created_at_lido_e_ainda_sem_tarefa(monkeypatch):
+    from datetime import datetime, timezone
+
+    log = _conexao_com_linha(monkeypatch, ("j-1",))
+    criado = datetime(2026, 9, 28, 21, 0, tzinfo=timezone.utc)
+    limite = datetime(2026, 10, 8, 11, 50, tzinfo=timezone.utc)
+    assert db.marcar_job_expirado("j-1", "queued", criado, limite, "job_expirado: y") is True
+    sql, params = log[-1]
+    assert "AND status = 'queued' AND created_at = %s AND created_at < %s" in sql
+    assert "AND (task_id IS NULL OR task_id = '')" in sql
+    assert params[2:] == ("j-1", criado, limite)
+
+
+def test_marcar_job_expirado_sem_linha_atualizada_e_false(executed):
+    from datetime import datetime, timezone
+
+    agora = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
+    assert db.marcar_job_expirado("j-1", "started", agora, agora, "job_expirado: x") is False
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "desconhecido"])
+def test_marcar_job_expirado_recusa_status_que_nao_expira(executed, status):
+    from datetime import datetime, timezone
+
+    agora = datetime(2026, 10, 8, 12, 0, tzinfo=timezone.utc)
+    with pytest.raises(ValueError):
+        db.marcar_job_expirado("j-1", status, agora, agora, "job_expirado: x")
+    assert executed == []
+
+
+# ---- Conclusão condicional: só started vira completed --------------------------
+
+
+def test_concluir_job_so_promove_quem_ainda_esta_started(monkeypatch):
+    log = _conexao_com_linha(monkeypatch, ("j-1",))
+    assert db.concluir_job("j-1", "/saida/j-1/mapa.pdf", "/saida/j-1/memorial.pdf", "/saida/j-1/resultado.json")
+    sql, params = log[-1]
+    assert sql == ("UPDATE jobs SET status = 'completed', mapa_path = %s, memorial_path = %s, resultado_path = %s, "
+                   "completed_at = %s WHERE id = %s AND status = 'started' RETURNING id")
+    assert params[:3] == ("/saida/j-1/mapa.pdf", "/saida/j-1/memorial.pdf", "/saida/j-1/resultado.json")
+    assert params[3].tzinfo is not None and params[4] == "j-1"
+
+
+def test_concluir_job_recusado_pelo_banco_e_false(executed):
+    assert db.concluir_job("j-1", "m", "me", "r") is False
+    (sql, _), = executed
+    assert "WHERE id = %s AND status = 'started'" in sql  # nunca um UPDATE sem filtro de job e status
+
+
+# ---- started e failed condicionais: a primeira decisão gravada vale ------------
+
+
+def test_iniciar_job_so_a_partir_de_queued(monkeypatch):
+    log = _conexao_com_linha(monkeypatch, ("j-1",))
+    assert db.iniciar_job("j-1") is True
+    sql, params = log[-1]
+    assert sql == "UPDATE jobs SET status = 'started', started_at = %s WHERE id = %s AND status = 'queued' RETURNING id"
+    assert params[0].tzinfo is not None and params[1] == "j-1"
+
+
+def test_iniciar_job_recusado_pelo_banco_e_false(executed):
+    assert db.iniciar_job("j-1") is False
+    (sql, _), = executed
+    assert "WHERE id = %s AND status = 'queued'" in sql
+
+
+def test_falhar_job_so_a_partir_de_started(monkeypatch):
+    log = _conexao_com_linha(monkeypatch, ("j-1",))
+    assert db.falhar_job("j-1", "sem_feicoes: vazio") is True
+    sql, params = log[-1]
+    assert sql == ("UPDATE jobs SET status = 'failed', erro = %s, completed_at = %s "
+                   "WHERE id = %s AND status = 'started' RETURNING id")
+    assert params[0] == "sem_feicoes: vazio" and params[1].tzinfo is not None and params[2] == "j-1"
+
+
+def test_falhar_job_recusado_pelo_banco_e_false(executed):
+    assert db.falhar_job("j-1", "x") is False
+    (sql, _), = executed
+    assert "WHERE id = %s AND status = 'started'" in sql  # nunca sobrescreve um failed (ex.: job_expirado)
+
+
+# ---- failed da API ao falhar o enfileiramento: só a partir de queued -----------
+
+
+def test_falhar_enfileiramento_so_a_partir_de_queued(monkeypatch):
+    log = _conexao_com_linha(monkeypatch, ("j-1",))
+    assert db.falhar_enfileiramento("j-1", "Falha ao enfileirar o job.") is True
+    sql, params = log[-1]
+    assert sql == ("UPDATE jobs SET status = 'failed', erro = %s, completed_at = %s "
+                   "WHERE id = %s AND status = 'queued' RETURNING id")
+    assert params[0] == "Falha ao enfileirar o job." and params[1].tzinfo is not None and params[2] == "j-1"
+
+
+def test_falhar_enfileiramento_recusado_pelo_banco_e_false(executed):
+    assert db.falhar_enfileiramento("j-1", "x") is False
+    (sql, _), = executed
+    assert "WHERE id = %s AND status = 'queued'" in sql  # nunca sobrescreve started, completed ou failed
