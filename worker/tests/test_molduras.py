@@ -607,3 +607,103 @@ def test_escopo_de_fonte_e_autoria_por_moldura(qgis_app, tmp_path, nome):
     marca = [quadro_de(i) for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() == "Marca GeoLume"]
     esperado = _FONTE_AUTORIA_ESPERADA[nome]
     assert (fonte, autoria, marca) == ([esperado],) * 3
+
+
+@pytest.mark.parametrize("nome", ("nenhuma", "quadros", "largo", "moderno", "retrato", "aberto"))
+def test_titulo_longo_com_logo_nao_fica_menor_que_o_responsavel(qgis_app, tmp_path, nome):
+    from PIL import Image
+    from qgis.core import QgsLayoutItemLabel
+
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import montar_mapa
+    from geolume_worker.prancha import Prancha, normalizar_logo
+    from geolume_worker.processing import process
+
+    buffer = io.BytesIO()
+    Image.new("RGB", (400, 100), (20, 90, 160)).save(buffer, "PNG")
+    logo = tmp_path / "logo.png"
+    normalizar_logo(buffer.getvalue(), logo)
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6)))
+    for projeto, minimo in (("Mapa de Localização do Sítio Boa Vista", 9), (("Fazenda Santa Maria " * 5).strip(), 6)):
+        prancha = Prancha(projeto=projeto, responsavel="Eng. Teste", legenda=nome, logo=True)
+        proj, layout = montar_mapa(summary, title=projeto, prancha=prancha, logo=logo)  # noqa: F841
+        rotulos = {i.id(): i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)}
+        titulo, responsavel = rotulos["Título da prancha"], rotulos["Responsável técnico"]
+        assert titulo.textFormat().size() >= minimo
+        assert titulo.textFormat().size() >= responsavel.textFormat().size()
+        base = titulo.positionWithUnits().y() + titulo.sizeWithUnits().height()
+        assert base <= responsavel.positionWithUnits().y()
+        if "\n" in titulo.currentText():  # linhas escolhidas pelo código: cabem na caixa sem nova quebra
+            texto, caixa = titulo.sizeForText(), titulo.sizeWithUnits()
+            assert texto.width() <= caixa.width() and texto.height() <= caixa.height()
+
+
+@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", "quadros", "largo", "moderno"))
+def test_colunas_da_tabela_alinhadas_no_pdf(qgis_app, tmp_path, nome):
+    """V1 e V10, azimutes de 2 e 3 algarismos: cada coluna numérica termina no mesmo x."""
+    import pdf_verif
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import export_map_pdf
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 12)))
+    pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=Prancha(legenda=nome))
+    palavras = pdf_verif.palavras(pdf)
+    linhas = []
+    for v in summary.vertices:
+        rotulo = [p for p in palavras if p.texto == v.id]
+        if rotulo:
+            y = rotulo[0].y0
+            linhas.append(sorted((p for p in palavras if abs(p.y0 - y) < 1 and rotulo[0].x0 < p.x0 < rotulo[0].x0 + 230
+                                  and p.texto[0].isdigit()), key=lambda p: p.x0)[: 2 if nome == "moderno" else 4])
+    assert len(linhas) >= 5
+    for coluna in zip(*linhas, strict=True):
+        assert max(p.x1 for p in coluna) - min(p.x1 for p in coluna) < 0.5, [p.texto for p in coluna]
+
+
+def test_linhas_da_tabela_tem_a_mesma_largura_com_qualquer_numero_de_algarismos(qgis_app):
+    from types import SimpleNamespace
+
+    from qgis.core import QgsPrintLayout, QgsProject
+
+    from geolume_worker.layout import _linhas_tabela, _linhas_tabela_estreita
+    from geolume_worker.medida import medir
+
+    casos = (("V1", 185981.4, 8257079.61, "78°45'28\"", 305.38), ("V10", 185981.4, 8257079.61, "138°28'51\"", 9.87),
+             ("V100", 185981.4, 45079.61, "8°28'51\"", 1305.38), ("V1000", 185981.4, 8257079.61, "138°28'51\"", 13050.38))
+    summary = SimpleNamespace(vertices=[
+        SimpleNamespace(id=i, e=e, n=n, azimute=a, distancia_m=d) for i, e, n, a, d in casos])
+    projeto = QgsProject()
+    layout = QgsPrintLayout(projeto)
+    for linhas in (_linhas_tabela(summary), _linhas_tabela_estreita(summary)):
+        larguras = [medir(layout, linha, 7)[0] for linha in linhas]
+        assert max(larguras) - min(larguras) < 0.2, larguras
+
+
+@pytest.mark.parametrize("nome", ("quadros", "retrato"))
+@pytest.mark.parametrize("uf,lon,lat", (("DF", -47.9, -15.8), ("PA", -49.7, -2.8)))
+def test_uf_realcada_aparece_no_encarte(qgis_app, tmp_path, nome, uf, lon, lat):
+    """O verde da UF é visto no PDF mesmo no DF, menor que o marcador; o marcador vermelho continua lá."""
+    import subprocess
+
+    from PIL import Image
+
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import export_map_pdf
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    anel = [[lon, lat], [lon + 0.002, lat], [lon + 0.002, lat + 0.002], [lon, lat + 0.002], [lon, lat]]
+    origem = tmp_path / "p.geojson"
+    origem.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"uf": uf}, "geometry": {"type": "Polygon", "coordinates": [anel]}}]}))
+    pdf = export_map_pdf(process(load_input(origem)), tmp_path / "m.pdf", prancha=Prancha(legenda=nome))
+    subprocess.run(["pdftoppm", "-r", "300", "-png", "-singlefile", str(pdf), str(tmp_path / "m")], check=True)
+    x, y, largura, altura = (round(v * 300 / 25.4) for v in MOLDURAS[nome].encarte)
+    imagem = Image.open(tmp_path / "m.png").convert("RGB").crop((x, y, x + largura, y + altura))
+    pixels = list(imagem.getdata())
+    assert sum(g > r + 50 and g > b + 20 for r, g, b in pixels) >= 25  # ~0,2 mm² de verde
+    assert sum(r > 150 and g < 90 and b < 90 for r, g, b in pixels) >= 100

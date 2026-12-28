@@ -39,7 +39,7 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QFont
 
 from geolume_worker.camadas import alfa8, estilo_por_id
-from geolume_worker.geometry import denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
+from geolume_worker.geometry import Vertex, denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
 from geolume_worker.medida import cortar_para_caber, linhas_que_cabem, medir, quebrar_por_largura
 from geolume_worker.molduras import MOLDURAS, Caixa, Moldura
 from geolume_worker.prancha import Prancha
@@ -60,6 +60,7 @@ _MARCA_MOLDURA = 5  # marca menor no rodapé do quadro "Dados técnicos" das mol
 # Mapa alto: o quadro central tem ~19 mm livres acima da marca; cada linha extra do nome usa 4 mm.
 _LINHAS_NOME_RETRATO = 3
 _FONTE_AUTORIA = 7
+_MARCADOR_ENCARTE = 2.4  # mm: diâmetro do ponto do imóvel no encarte regional
 # Fonte da geometria nas molduras: versão curta da frase do quadro de coordenadas, para caber no quadro técnico.
 TEXTO_FONTE_MOLDURA = "Fonte: GeoJSON fornecido pelo usuário"
 # Molduras com fonte e autoria no rodapé da tabela, quando o quadro técnico não as comporta (aprovado para cada uma,
@@ -105,9 +106,26 @@ MAPA_X, MAPA_Y, MAPA_LARGURA, MAPA_ALTURA = 10, 25, 200, 122
 def _titulo_formatado(layout: QgsPrintLayout, texto: str, caixa: Caixa, cor: str) -> QgsLayoutItemLabel:
     x, y, largura, altura = caixa
     label = _label(layout, texto, 15, x, y, cor)
-    _formatar(label, 15, cor, negrito=True)
-    while label.sizeWithUnits().width() > largura - 8 and label.textFormat().size() > _FONTE_MINIMA:
-        _formatar(label, label.textFormat().size() - 1, cor, negrito=True)
+
+    def ajustar(linhas: str) -> float:
+        """Maior fonte (até 15) com que as linhas cabem na caixa; no mínimo, o próprio rótulo quebra o que sobrar."""
+        label.setText(texto_literal(linhas))
+        tamanho = 15
+        _formatar(label, tamanho, cor, negrito=True)
+        while tamanho > _FONTE_MINIMA and (
+            label.sizeWithUnits().width() > largura - 8 or label.sizeWithUnits().height() > altura
+        ):
+            tamanho -= 1
+            _formatar(label, tamanho, cor, negrito=True)
+        return tamanho
+
+    # Título longo: em duas linhas equilibradas, se assim a fonte ficar maior que numa linha só.
+    palavras = texto.split()
+    cortes = [(" ".join(palavras[:i]), " ".join(palavras[i:])) for i in range(1, len(palavras))]
+    duas = "\n".join(min(cortes, key=lambda c: max(map(len, c)))) if cortes else texto
+    uma_linha = ajustar(texto)
+    if ajustar(duas) <= uma_linha:
+        ajustar(texto)
     label.attemptResize(QgsLayoutSize(largura - 8, altura))
     label.setHAlign(Qt.AlignHCenter)
     label.setVAlign(Qt.AlignVCenter)
@@ -141,9 +159,11 @@ def _faixa_titulo(layout: QgsPrintLayout, texto: str, prancha: Prancha, logo: Pa
     centro = largura_pagina / 2
     meia_largura = min(centro - esquerda, direita - reserva_logo - centro)
     caixa_titulo = (centro - meia_largura, 7, meia_largura * 2, 9)
-    _titulo_formatado(layout, _titulo_normalizado(texto), caixa_titulo, cor)
+    titulo = _titulo_formatado(layout, _titulo_normalizado(texto), caixa_titulo, cor)
     if prancha.responsavel:
-        responsavel = _label_ajustado(layout, f"Responsável técnico: {prancha.responsavel}", 8,
+        # Nunca maior que o título, que pode ter encolhido para caber ao lado da logo.
+        responsavel = _label_ajustado(layout, f"Responsável técnico: {prancha.responsavel}",
+                                       min(8, titulo.textFormat().size()),
                                        caixa_titulo[0], 17, 5, caixa_titulo[2], cor)
         responsavel.setHAlign(Qt.AlignHCenter)
         # O rótulo nasce do tamanho do texto; só na largura do título o alinhamento central tem efeito.
@@ -291,12 +311,27 @@ _CABECALHO_TABELA = [
 ]
 
 
+def _recuo(texto: str, caracteres: int) -> str:
+    """Espaços que completam o texto: na DejaVu Sans, proporcional, um algarismo tem a largura de dois espaços."""
+    return "  " * (caracteres - len(texto))
+
+
+def _colunas(vertice: Vertex, recuo_n: int) -> str:
+    """Vértice, E e N; as larguras cobrem até V9999 e coordenadas UTM com sete algarismos no N."""
+    e, n = f"{vertice.e:.2f}", f"{vertice.n:.2f}"
+    return f"{vertice.id}{_recuo(vertice.id, 5)}    {_recuo(e, 9)}{e}{' ' * recuo_n}{_recuo(n, 10)}{n}"
+
+
 def _linhas_tabela(summary: ParcelSummary) -> list[str]:
-    return [
-        f"{vertice.id:<8} {vertice.e:>12.2f} {vertice.n:>12.2f} "
-        f"{vertice.azimute:>14} {vertice.distancia_m:>10.2f}"
-        for vertice in summary.vertices
-    ]
+    linhas = []
+    for vertice in summary.vertices:
+        azimute, distancia = str(vertice.azimute), f"{vertice.distancia_m:.2f}"
+        linhas.append(f"{_colunas(vertice, 3)}     {_recuo(azimute, 10)}{azimute} {_recuo(distancia, 8)}{distancia}")
+    return linhas
+
+
+def _linhas_tabela_estreita(summary: ParcelSummary) -> list[str]:
+    return [_colunas(vertice, 5) for vertice in summary.vertices]
 
 
 def _aviso_tabela(exibidas: int, total: int) -> str:
@@ -412,7 +447,7 @@ def _tabela_no_quadro(layout: QgsPrintLayout, area: Caixa, summary: ParcelSummar
     cabecalho, linhas = _CABECALHO_TABELA, _linhas_tabela(summary)
     if medir(layout, "\n".join(cabecalho + linhas), _FONTE_TABELA)[0] > largura:
         cabecalho = ["Vértice        E (m)              N (m)"]
-        linhas = [f"{v.id:<8} {v.e:>12.2f} {v.n:>14.2f}" for v in summary.vertices]
+        linhas = _linhas_tabela_estreita(summary)
     exibidas = linhas_que_cabem(layout, cabecalho, linhas, _FONTE_TABELA, altura)
     aviso = ""
     if exibidas < len(linhas):
@@ -548,6 +583,10 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
     })))
     uf = str(summary.properties.get("uf", "")).strip().upper()
     camadas = [base]
+    extent = base.extent()
+    extent.scale(1.06)
+    marcador_simbolo = {"name": "circle", "color": "189,50,49,255", "outline_color": "255,255,255,255",
+                        "outline_width": "0.4", "size": str(_MARCADOR_ENCARTE)}
     if len(uf) == 2 and uf.isalpha():
         destaque = QgsVectorLayer(str(caminho), "UF indicada — IBGE 2025", "ogr")
         destaque.setCrs(QgsCoordinateReferenceSystem("EPSG:4674"))
@@ -556,14 +595,17 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
             "color": "36,132,91,255", "outline_color": "23,83,59,255", "outline_width": "0.25",
         })))
         camadas.insert(0, destaque)
+        # UF menor que o marcador na folha (DF): anel vazado, para o realce não sumir debaixo dele.
+        mm_por_grau = min(largura / extent.width(), (altura - 12) / extent.height())
+        area_uf = destaque.extent()
+        if 0 < min(area_uf.width(), area_uf.height()) * mm_por_grau < _MARCADOR_ENCARTE:
+            marcador_simbolo.update(color="0,0,0,0", outline_color="189,50,49,255")
     marcador = QgsVectorLayer("Point?crs=EPSG:4674", "Centroide indicativo", "memory")
     feicao = QgsFeature(marcador.fields())
     feicao.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(*summary.centroide_geo)))
     marcador.dataProvider().addFeatures([feicao])
     marcador.updateExtents()
-    marcador.setRenderer(QgsSingleSymbolRenderer(QgsMarkerSymbol.createSimple({
-        "name": "circle", "color": "189,50,49,255", "outline_color": "255,255,255,255", "outline_width": "0.4", "size": "2.4",
-    })))
+    marcador.setRenderer(QgsSingleSymbolRenderer(QgsMarkerSymbol.createSimple(marcador_simbolo)))
     camadas.insert(0, marcador)
     for camada in (base, destaque if len(uf) == 2 and uf.isalpha() else None, marcador):
         if camada is not None:
@@ -576,8 +618,6 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
     mapa.setBackgroundColor(QColor("white"))
     mapa.attemptMove(QgsLayoutPoint(x, y))
     mapa.attemptResize(QgsLayoutSize(largura, altura - 12))
-    extent = base.extent()
-    extent.scale(1.06)
     mapa.zoomToExtent(extent)
     mapa.setFrameEnabled(True)
     layout.addLayoutItem(mapa)

@@ -179,8 +179,9 @@ Layouts da prancha (mapa.pdf):
 - Fonte da geometria e marca "Gerado pelo GeoLume" saem nos oito layouts. Nas molduras: `retrato` no
   painel central, `quadros` e `moderno` no rodapé da tabela, `largo` no rodapé de "Dados do imóvel" e
   `aberto` em "Dados técnicos".
-- Encarte regional, apenas nas molduras `retrato` (Mapa alto) e `quadros` (Quadros à direita): Brasil e UF destacada a partir da malha IBGE 2025 generalizada, marcador no centroide indicativo e atribuição/limitação impressas no próprio encarte. A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa limite cadastral.
-- Tabela de vértices: entram só as linhas que cabem (medidas com a fonte real);
+- Encarte regional, apenas nas molduras `retrato` (Mapa alto) e `quadros` (Quadros à direita): Brasil e UF destacada a partir da malha IBGE 2025 generalizada, marcador no centroide indicativo (ponto; anel vazado quando a UF é menor que ele na folha, como o DF) e atribuição/limitação impressas no próprio encarte. A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa limite cadastral.
+- Título longo: quebra em duas linhas quando assim a fonte fica maior; o responsável técnico nunca sai maior que o título.
+- Tabela de vértices: colunas alinhadas pela largura dos algarismos na DejaVu Sans, proporcional. Entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
   vértices no memorial descritivo." A lista completa fica sempre no memorial.
 - Propriedades longas do GeoJSON são cortadas com "…" na largura da coluna, só no

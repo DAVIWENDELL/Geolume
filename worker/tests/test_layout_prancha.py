@@ -117,7 +117,7 @@ def test_textos_de_100_caracteres_cabem_no_cabecalho(qgis_app, summary, tmp_path
     valor = valor.strip()
     prancha = Prancha(projeto=valor, responsavel=valor)
     _, layout = montar_mapa(summary, prancha=prancha, logo=_logo(tmp_path))
-    rotulos = _rotulos(layout)
+    rotulos = {" ".join(texto.split()): item for texto, item in _rotulos(layout).items()}  # o título pode ter 2 linhas
     for texto in (f"{valor} — MAPA DE LOCALIZAÇÃO".upper(), f"Responsável técnico: {valor}"):
         x0, y0, x1, y1 = _caixa(rotulos[texto])
         assert x0 >= 10 and x1 <= LOGO_X[0], (texto, x1)  # não invade a logo
