@@ -27,9 +27,9 @@ class Moldura:
 
 MOLDURAS = {
     "quadros": Moldura(
-        PAISAGEM, mapa=(8, 25, 205, 125), imovel=(217, 80, 72, 34), tecnico=(217, 117, 72, 27),
-        legenda=(217, 147, 72, 18), orientacao=(217, 168, 72, 30), tabela=(8, 153, 205, 49),
-        encarte=(217, 25, 72, 50),
+        PAISAGEM, mapa=(8, 25, 205, 125), imovel=(217, 84, 72, 34), tecnico=(217, 121, 72, 27),
+        legenda=(217, 151, 72, 18), orientacao=(217, 172, 72, 30), tabela=(8, 153, 205, 49),
+        encarte=(217, 25, 72, 56),
     ),
     "largo": Moldura(
         PAISAGEM, mapa=(8, 25, 281, 118), imovel=(8, 146, 58, 56), tecnico=(69, 146, 58, 33),
@@ -40,7 +40,7 @@ MOLDURAS = {
         legenda=(168, 167, 46, 35), orientacao=(217, 167, 72, 35), tabela=None,
     ),
     "retrato": Moldura(
-        RETRATO, mapa=(8, 25, 194, 178), imovel=(75, 210, 62, 79), tecnico=None,
+        RETRATO, mapa=(8, 25, 194, 178), imovel=(74, 210, 62, 79), tecnico=None,
         legenda=(8, 210, 62, 79), orientacao=None, tabela=None, encarte=(140, 210, 62, 79),
     ),
     "moderno": Moldura(

@@ -27,25 +27,25 @@ Use somente arquivos fictícios nessa demonstração. Não inclua dados pessoais
 
 - A entrada atual é GeoJSON com **um polígono**; KML, Shapefile, GeoPackage e comparação temporal não estão implementados.
 - O memorial é preliminar, não é laudo, certificação nem documento legal definitivo.
-- No Compacto e em Quadros à direita, quando o imóvel alcançaria os módulos ou o encarte, o mapa sai numa escala menor para o contorno ficar inteiro na área livre.
+- No Compacto, quando o imóvel alcançaria os módulos, o mapa sai numa escala menor para o contorno ficar inteiro na área livre.
 - A malha IBGE e o ponto do encarte são referências visuais, não limites legais, cadastrais ou de propriedade.
 - Satélite e camadas oficiais adicionais não estão ativos. O mapa-base de ruas é apenas para pré-visualização e depende da política do provedor.
 - Os testes executados são técnicos e usam dados fictícios; não substituem validação de aceite do cliente.
-- Fonte da geometria, marca "Gerado pelo GeoLume" e grade de coordenadas não estão em todos os modelos:
+- Fonte da geometria, marca "Gerado pelo GeoLume" estão nos oito modelos; a grade de coordenadas, em todos menos o Compacto:
   - **Padrão**, **Legenda lateral** e **Legenda inferior** trazem fonte da geometria, marca e grade de coordenadas;
-  - **Mapa alto** traz fonte da geometria e marca (no quadro Dados técnicos) e grade de coordenadas (latitude por dentro da borda esquerda do mapa, longitude abaixo dele);
+  - **Mapa alto** traz fonte da geometria e marca (no painel central do rodapé) e grade de coordenadas (latitude por dentro da borda esquerda do mapa, longitude abaixo dele);
   - **Quadros à direita** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa) e fonte da geometria e marca no rodapé do quadro Tabela de vértices; para caberem, a prancha mostra até 6 vértices e avisa quantos foram exibidos, e a lista completa fica no memorial;
-  - **Mapa largo** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa), mas sai sem fonte da geometria e sem marca;
+  - **Mapa largo** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa), e fonte da geometria e marca no rodapé do quadro Dados do imóvel;
   - **Moderno** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa) e fonte da geometria e marca no rodapé do quadro Tabela de vértices; a tabela sai inteira até 7 vértices e, acima disso, mostra 5 e avisa quantos foram exibidos, com a lista completa no memorial;
-  - **Compacto** sai sem fonte da geometria, sem marca e sem grade.
+  - **Compacto** traz fonte da geometria e marca no quadro Dados técnicos, mas sai sem grade.
 - O estado verificado neste documento é **local**. Não significa que o sistema esteja publicado, instalado no ambiente do cliente, ou pronto para produção com dados reais.
 
 ## Evidência técnica desta versão
 
-- Worker/PyQGIS: 1.846 testes aprovados e 2 ignorados.
-- Testes unitários da interface: 280 aprovados.
-- Testes E2E da interface: 303 aprovados e 11 ignorados.
+- Worker/PyQGIS: 1.883 testes aprovados e 2 ignorados (2026-12-28).
+- Testes unitários da interface: 285 aprovados (2026-12-28).
+- Testes E2E da interface: 311 aprovados, 11 ignorados e nenhuma falha na suíte completa, rodada em duas partes (2026-12-28). Dois dos ignorados são o teste de autenticação sobre acesso a jobs legados (desktop e celular): o banco local não tinha jobs legados, então essa regra não foi verificada nesta rodada.
 - Integração com PostgreSQL real: 5 testes aprovados, com usuário/job temporários removidos ao final.
-- PDFs A4 reais dos modelos Mapa alto e Quadros à direita foram gerados com dados fictícios e inspecionados.
+- PDFs A4 reais dos modelos Mapa alto, Quadros à direita, Mapa largo e Compacto foram gerados com dados fictícios e inspecionados.
 
 Os testes comprovam os cenários automatizados descritos; não são garantia de adequação profissional ou legal para um caso real.

@@ -525,6 +525,22 @@ test("centralizar leva ao meio da geometria sem enquadrar de novo", () => {
   assert.equal(mapa().fits.length, 1);
 });
 
+test("setReserva: enquadra na área livre acima dos quadros e volta ao normal sem reserva", () => {
+  const { view, mapa, container } = comZoom();
+  container.clientHeight = 500;
+  view.setReserva(0.2); // antes de existir mapa: só guarda
+  view.show(GEOMETRY, BOUNDS);
+  assert.deepEqual(mapa().fits.at(-1).opts.paddingBottomRight, [24, 124]);
+  assert.deepEqual(mapa().fits.at(-1).opts.paddingTopLeft, [24, 24]);
+  view.setReserva(0.2); // mesma reserva não reenquadra
+  assert.equal(mapa().fits.length, 1);
+  view.setReserva(0);
+  assert.deepEqual(mapa().fits.at(-1).opts.padding, [24, 24]);
+  view.zoomBy(1); // o usuário mexeu: trocar de modelo não tira a posição dele
+  view.setReserva(0.2);
+  assert.equal(mapa().fits.length, 2);
+});
+
 test("mudança de tamanho reenquadra só enquanto ninguém mexeu no mapa", () => {
   const { view, mapa } = comZoom();
   view.show(GEOMETRY, BOUNDS);

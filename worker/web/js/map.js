@@ -44,6 +44,7 @@ export function createMapView(
   let view = viewPadrao();
   let baseEscolhida = false; // o usuário trocou o mapa-base: catálogo novo não passa por cima
   let tilesFailed = false;
+  let reserva = 0; // fração de baixo do mapa coberta pelos quadros do modelo (Compacto)
   let enquadrado = false; // ninguém mexeu no mapa desde o último enquadramento
 
   // Arrastar, clicar no zoom, rolar ou usar o teclado: a partir daí a posição é do usuário.
@@ -102,8 +103,13 @@ export function createMapView(
     onZoom(null);
   }
 
+  const alturaReservada = () => Math.round((container.clientHeight || 0) * reserva);
+
   function enquadrar(opcoes = {}) {
-    map.fitBounds(bounds, { padding: [24, 24], maxZoom: 18, ...opcoes });
+    const margem = reserva
+      ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, 24 + alturaReservada()] }
+      : { padding: [24, 24] };
+    map.fitBounds(bounds, { ...margem, maxZoom: 18, ...opcoes });
     enquadrado = true;
   }
 
@@ -209,7 +215,9 @@ export function createMapView(
     center() {
       if (!pronto()) return false;
       const [[sul, oeste], [norte, leste]] = bounds;
-      map.panTo([(sul + norte) / 2, (oeste + leste) / 2]);
+      const meio = [(sul + norte) / 2, (oeste + leste) / 2];
+      // Com quadros sobre o mapa, o meio é o da área livre acima deles.
+      map.panTo(reserva ? map.unproject(map.project(meio).add([0, alturaReservada() / 2])) : meio);
       enquadrado = false;
       return true;
     },
@@ -221,6 +229,13 @@ export function createMapView(
       else map.zoomOut();
       enquadrado = false;
       return true;
+    },
+
+    /** Parte de baixo do mapa coberta pelos quadros (0–1): o enquadramento usa só a área livre. */
+    setReserva(fracao) {
+      if (fracao === reserva) return;
+      reserva = fracao;
+      this.resize();
     },
 
     /** O contêiner mudou de tamanho (painel aberto ou fechado): se ninguém mexeu no mapa, enquadra de novo. */

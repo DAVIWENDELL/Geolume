@@ -190,10 +190,10 @@ function rgba(hex, alpha) {
 }
 
 /**
- * Cabeçalho da prancha acima do mapa, como sai no mapa.pdf.
+ * Cabeçalho da prancha acima do mapa, como sai no mapa.pdf, e a miniatura do modelo ao lado do formato.
  * view: null (oculto) | { projeto, responsavel, legenda, logo: URL | null, colors: { contorno, preenchimento }, opacity }
  */
-export function renderPranchaHead(root, view) {
+export function renderPranchaHead(root, mini, view) {
   root.hidden = !view;
   root.querySelector('[data-testid="prancha-title"]').textContent = view ? pranchaTitle(view.projeto) : "";
   const responsavel = root.querySelector('[data-testid="prancha-responsavel"]');
@@ -210,7 +210,7 @@ export function renderPranchaHead(root, view) {
   }
 
   const layout = view?.legenda || "nenhuma";
-  const mini = root.querySelector('[data-testid="prancha-miniatura"]');
+  mini.hidden = !view;
   if (mini.dataset.layout !== layout || !mini.firstChild) {
     mini.dataset.layout = layout;
     mini.replaceChildren(miniatura(layoutDe(layout)));
@@ -243,7 +243,7 @@ function icone(nome, classe = "") {
 }
 
 /** Desenho esquemático da folha: só título, área do mapa e quadros, nas posições do PDF. Sem nenhum mapa. */
-function miniatura({ pagina: [largura, altura], mapa, quadros, moderna, solto }) {
+function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna, solto }) {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "mini");
   svg.setAttribute("viewBox", `0 0 ${largura} ${altura}`);
@@ -271,6 +271,7 @@ function miniatura({ pagina: [largura, altura], mapa, quadros, moderna, solto })
     }
     svg.append(grupo);
   }
+  if (encarte) ret(svg, "mini-encarte", ...encarte);
   return svg;
 }
 

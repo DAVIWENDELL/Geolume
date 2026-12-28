@@ -98,6 +98,37 @@ def test_titulo_centralizado_em_faixa_em_todos_os_modelos(qgis_app, tmp_path, no
     assert abs(titulo.positionWithUnits().x() + titulo.sizeWithUnits().width() / 2 - largura_pagina / 2) < 0.1
 
 
+@pytest.mark.parametrize("com_logo", (False, True))
+@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", *MOLDURAS))
+def test_responsavel_tecnico_centralizado_sob_o_titulo(qgis_app, tmp_path, nome, com_logo):
+    """Mede o texto no PDF, não a caixa do rótulo: o centro da linha coincide com o centro da folha, como o título."""
+    from PIL import Image
+
+    import pdf_verif
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import export_map_pdf
+    from geolume_worker.prancha import Prancha, normalizar_logo
+    from geolume_worker.processing import process
+
+    logo = None
+    if com_logo:
+        buffer = io.BytesIO()
+        Image.new("RGB", (400, 100), (20, 90, 160)).save(buffer, "PNG")
+        logo = tmp_path / "logo.png"
+        normalizar_logo(buffer.getvalue(), logo)
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6)))
+    prancha = Prancha(projeto="Loteamento Sol", responsavel="Eng. Ana Souza", legenda=nome, logo=com_logo)
+    pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=prancha, logo=logo)
+
+    mm = 25.4 / 72
+    linha = [p for p in pdf_verif.palavras(pdf) if 16.5 <= p.y0 * mm < 23]  # segunda linha da faixa do título
+    assert len(linha) == 5, linha  # Responsável técnico: Eng. Ana Souza
+    centro = (min(p.x0 for p in linha) + max(p.x1 for p in linha)) / 2 * mm
+    largura_pagina = MOLDURAS[nome].pagina[0] if nome in MOLDURAS else 297  # originais: A4 paisagem
+    assert centro == pytest.approx(largura_pagina / 2, abs=0.5)
+
+
 @pytest.mark.parametrize("nome, cheio, n", CASOS)
 def test_pdf_da_moldura(qgis_app, tmp_path, nome, cheio, n):
     from PIL import Image
@@ -193,6 +224,56 @@ def test_encarte_retrato_atribui_fonte_ibge_e_declara_localizacao_indicativa(qgi
     assert "IBGE — Malha Municipal Digital 2025" in texto
     assert "CC BY 4.0" in texto
     assert "Localização indicativa — não representa limite cadastral" in texto
+
+
+def test_mapa_alto_tem_espacos_iguais_entre_as_colunas_do_rodape():
+    m = MOLDURAS["retrato"]
+    colunas = [m.legenda, m.imovel, m.encarte]
+    vaos = [b[0] - (a[0] + a[2]) for a, b in zip(colunas, colunas[1:])]
+    assert vaos[0] == vaos[1] >= 3
+    assert colunas[0][0] == m.mapa[0]
+    assert colunas[-1][0] + colunas[-1][2] == m.mapa[0] + m.mapa[2]
+
+
+def test_quadros_coluna_lateral_termina_com_a_tabela_e_tem_vaos_iguais():
+    m = MOLDURAS["quadros"]
+    coluna = [m.encarte, m.imovel, m.tecnico, m.legenda, m.orientacao]
+    assert coluna[0][1] == m.mapa[1]
+    assert coluna[-1][1] + coluna[-1][3] == m.tabela[1] + m.tabela[3]
+    assert {b[1] - (a[1] + a[3]) for a, b in zip(coluna, coluna[1:])} == {3}
+
+
+@pytest.mark.parametrize("nome", ["quadros", "retrato"])
+def test_creditos_do_encarte_sao_legiveis_e_cabem_na_caixa(qgis_app, tmp_path, nome):
+    """Pelo menos 6 pt (o mínimo da prancha), sem reticências, corte, linha sobreposta ou invasão do mapa do Brasil."""
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemMap
+
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6, {"uf": "DF"})))
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda=nome))  # noqa: F841
+    x, y, largura, altura = MOLDURAS[nome].encarte
+    creditos = sorted(
+        (i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)
+         and i.currentText().startswith(("IBGE — Malha", "CC BY 4.0", "Localização indicativa"))),
+        key=lambda i: i.positionWithUnits().y(),
+    )
+    assert len(creditos) == 3
+    mapa = next(i for i in layout.items() if isinstance(i, QgsLayoutItemMap)
+                and (i.positionWithUnits().x(), i.positionWithUnits().y()) == (x, y))
+    topo = y + mapa.sizeWithUnits().height()
+    for rotulo in creditos:
+        pos, tam, texto = rotulo.positionWithUnits(), rotulo.sizeWithUnits(), rotulo.sizeForText()
+        assert rotulo.textFormat().size() >= 6
+        assert texto.width() <= tam.width() and texto.height() <= tam.height()
+        assert pos.x() >= x and pos.x() + tam.width() <= x + largura
+        assert pos.y() >= topo
+        topo = pos.y() + tam.height()
+    assert topo <= y + altura
 
 
 def test_fonte_e_autoria_no_mapa_alto(qgis_app, tmp_path):
@@ -436,8 +517,63 @@ def test_fonte_e_autoria_no_rodape_da_tabela(qgis_app, tmp_path, legenda, n, exi
     assert all(re.search(rf"(^| ){v.id} ", memorial) for v in summary.vertices)  # lista completa no memorial
 
 
-# Fonte e autoria: Mapa alto no painel central; Quadros à direita e Moderno no rodapé da tabela.
-_FONTE_AUTORIA_ESPERADA = {"retrato": "imovel", "quadros": "tabela", "largo": None, "moderno": "tabela", "aberto": None}
+@pytest.mark.parametrize("n", (6, 30))
+@pytest.mark.parametrize(("legenda", "quadro"), [("largo", "imovel"), ("aberto", "tecnico")])
+def test_fonte_e_autoria_no_mapa_largo_e_no_compacto(qgis_app, tmp_path, legenda, quadro, n):
+    """Com todos os metadados preenchidos, fonte e marca cabem abaixo do conteúdo do quadro, inteiras e sem tocar
+    em nada; a tabela do Mapa largo não perde linhas."""
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
+
+    import pdf_verif
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import TEXTO_AUTORIA, TEXTO_FONTE_MOLDURA, export_map_pdf, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    metadados = {"nome_imovel": "Sítio Fictício", "proprietario": "Pessoa Fictícia", "municipio": "Brasília",
+                 "uf": "DF", "matricula": "FICT-0001", "tipo": "Gleba rural"}
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", n, metadados)))
+    prancha = Prancha(legenda=legenda)
+    projeto, layout = montar_mapa(summary, prancha=prancha)  # noqa: F841
+    x, y, largura, altura = getattr(MOLDURAS[legenda], quadro)
+
+    def caixa(item):
+        pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+        return pos.x(), pos.y(), pos.x() + tam.width(), pos.y() + tam.height()
+
+    def no_quadro(item):
+        x0, y0, _, _ = caixa(item)
+        return x <= x0 < x + largura and y <= y0 < y + altura
+
+    marcas = [i for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() == "Marca GeoLume"]
+    assert len(marcas) == 1 and no_quadro(marcas[0])
+    rotulos = sorted((i for i in layout.items() if isinstance(i, QgsLayoutItemLabel) and no_quadro(i)),
+                     key=lambda i: caixa(i)[1])
+    conteudo = [r for r in rotulos if r.currentText() != TEXTO_AUTORIA]
+    assert len(rotulos) == len(conteudo) + 1
+    # A fonte fecha o conteúdo do quadro, inteira (pode ocupar duas linhas no quadro estreito).
+    assert " ".join(r.currentText() for r in conteudo).endswith(TEXTO_FONTE_MOLDURA)
+    for item in (*rotulos, *marcas):
+        x0, y0, x1, y1 = caixa(item)
+        assert x0 >= x and y0 >= y and x1 <= x + largura and y1 <= y + altura, caixa(item)
+    for acima, abaixo in itertools.pairwise(conteudo):
+        assert caixa(acima)[3] <= caixa(abaixo)[1] + 0.05, (acima.currentText(), abaixo.currentText())
+    assert caixa(conteudo[-1])[3] <= caixa(marcas[0])[1]
+
+    pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=prancha)
+    assert pdf_verif.paginas(pdf) == 1
+    assert pdf_verif.sobrepostas(pdf) == []
+    assert pdf_verif.fora_da_margem(pdf, 5 * 72 / 25.4) == []
+    texto = " ".join(pdf_verif.texto(pdf).split())
+    assert TEXTO_AUTORIA in texto
+    if legenda == "largo" and n == 30:
+        assert "Exibidos 12 de 30 vértices." in texto
+
+
+# Fonte e autoria: Mapa alto no painel central; Quadros à direita e Moderno no rodapé da tabela; Mapa largo em
+# "Dados do imóvel"; Compacto em "Dados técnicos". Todo mapa traz a marca.
+_FONTE_AUTORIA_ESPERADA = {"retrato": "imovel", "quadros": "tabela", "largo": "imovel", "moderno": "tabela", "aberto": "tecnico"}
 
 
 @pytest.mark.parametrize("nome", MOLDURAS)
@@ -446,7 +582,7 @@ def test_escopo_de_fonte_e_autoria_por_moldura(qgis_app, tmp_path, nome):
 
     import poligonos
     from geolume_worker.input_loader import load_input
-    from geolume_worker.layout import TEXTO_AUTORIA, TEXTO_FONTE_MOLDURA, montar_mapa
+    from geolume_worker.layout import TEXTO_AUTORIA, montar_mapa
     from geolume_worker.prancha import Prancha
     from geolume_worker.processing import process
 
@@ -465,8 +601,9 @@ def test_escopo_de_fonte_e_autoria_por_moldura(qgis_app, tmp_path, nome):
         return "fora dos quadros"
 
     rotulos = [i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)]
-    fonte = [quadro_de(r) for r in rotulos if r.currentText() == TEXTO_FONTE_MOLDURA]
+    # No quadro estreito do Mapa largo a fonte quebra em duas linhas; a primeira identifica o quadro.
+    fonte = [quadro_de(r) for r in rotulos if r.currentText().startswith("Fonte: ")]
     autoria = [quadro_de(r) for r in rotulos if r.currentText() == TEXTO_AUTORIA]
     marca = [quadro_de(i) for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() == "Marca GeoLume"]
     esperado = _FONTE_AUTORIA_ESPERADA[nome]
-    assert (fonte, autoria, marca) == (([esperado],) * 3 if esperado else ([], [], []))
+    assert (fonte, autoria, marca) == ([esperado],) * 3

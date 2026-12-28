@@ -27,8 +27,8 @@ export const LAYOUTS = Object.freeze(
     {
       valor: "quadros", nome: "Quadros à direita", descricao: "Mapa principal, localização regional e informações na lateral.",
       pagina: [297, 210], mapa: [8, 25, 205, 125], moderna: false,
-      quadros: { imovel: [217, 80, 72, 34], tecnico: [217, 117, 72, 27], legenda: [217, 147, 72, 18], orientacao: [217, 168, 72, 30], tabela: [8, 153, 205, 49] },
-      encarte: [217, 25, 72, 50],
+      quadros: { imovel: [217, 84, 72, 34], tecnico: [217, 121, 72, 27], legenda: [217, 151, 72, 18], orientacao: [217, 172, 72, 30], tabela: [8, 153, 205, 49] },
+      encarte: [217, 25, 72, 56],
     },
     {
       valor: "largo", nome: "Mapa largo", descricao: "Mapa de ponta a ponta e quadros embaixo.",
@@ -43,7 +43,7 @@ export const LAYOUTS = Object.freeze(
     {
       valor: "retrato", nome: "Mapa alto", descricao: "Mapa superior e rodapé dividido em três colunas.",
       pagina: [210, 297], mapa: [8, 25, 194, 178], moderna: false,
-      quadros: { imovel: [75, 210, 62, 79], tecnico: null, legenda: [8, 210, 62, 79], orientacao: null, tabela: null },
+      quadros: { imovel: [74, 210, 62, 79], tecnico: null, legenda: [8, 210, 62, 79], orientacao: null, tabela: null },
       encarte: [140, 210, 62, 79],
     },
     {
@@ -90,6 +90,14 @@ export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros:
     moderna,
     solto,
   };
+}
+
+/** Fração de baixo do mapa coberta por quadros opacos (só no Compacto); 0 quando nenhum fica sobre o mapa. */
+export function reservaInferior({ mapa: [mx, my, mw, mh], quadros }) {
+  const topos = Object.values(quadros)
+    .filter((c) => c && c[0] < mx + mw && mx < c[0] + c[2] && c[1] < my + mh && my < c[1] + c[3])
+    .map(([, y]) => y);
+  return topos.length ? (my + mh - Math.min(...topos)) / mh : 0;
 }
 
 /** Layout pelo valor; desconhecido ou ausente (jobs antigos) é o Padrão. */

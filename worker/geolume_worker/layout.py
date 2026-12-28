@@ -63,8 +63,10 @@ _FONTE_AUTORIA = 7
 # Fonte da geometria nas molduras: versão curta da frase do quadro de coordenadas, para caber no quadro técnico.
 TEXTO_FONTE_MOLDURA = "Fonte: GeoJSON fornecido pelo usuário"
 # Molduras com fonte e autoria no rodapé da tabela, quando o quadro técnico não as comporta (aprovado para cada uma,
-# porque a tabela perde linhas: Quadros mostra até 6; Moderno, inteira até 7 e senão 5). Mapa largo fica sem.
+# porque a tabela perde linhas: Quadros mostra até 6; Moderno, inteira até 7 e senão 5).
 _FONTE_NA_TABELA = frozenset({"quadros", "moderno"})
+# Mapa largo: no rodapé de "Dados do imóvel", que tem altura livre; assim a tabela não perde linhas.
+_FONTE_NO_IMOVEL = frozenset({"largo"})
 # Cabeçalho: título centralizado e responsável abaixo, com logo alinhada à direita, acima do mapa (y = 25).
 _CABECALHO_LARGURA = 222
 _LOGO_POSICAO, _LOGO_TAMANHO = (237, 5), (50, 17)
@@ -144,6 +146,8 @@ def _faixa_titulo(layout: QgsPrintLayout, texto: str, prancha: Prancha, logo: Pa
         responsavel = _label_ajustado(layout, f"Responsável técnico: {prancha.responsavel}", 8,
                                        caixa_titulo[0], 17, 5, caixa_titulo[2], cor)
         responsavel.setHAlign(Qt.AlignHCenter)
+        # O rótulo nasce do tamanho do texto; só na largura do título o alinhamento central tem efeito.
+        responsavel.attemptResize(QgsLayoutSize(caixa_titulo[2], responsavel.sizeWithUnits().height()))
         responsavel.setId("Responsável técnico")
     if logo is not None:
         _logo(layout, logo, (direita - 2 - _LOGO_TAMANHO[0], 6))
@@ -443,6 +447,18 @@ def _orientacao_no_quadro(layout: QgsPrintLayout, area: Caixa, mapa: QgsLayoutIt
     _barra_de_escala(layout, mapa, x_barra, y_barra, (maxima * 0.45, maxima), segmentos=2, fonte=7)
 
 
+def _rodape_fonte_autoria(layout: QgsPrintLayout, area: Caixa) -> float:
+    """Fonte da geometria (em mais de uma linha, se a largura pedir) e marca na base da área; devolve o topo delas."""
+    x, y, largura, altura = area
+    base = y + altura
+    linhas = quebrar_por_largura(layout, TEXTO_FONTE_MOLDURA, _FONTE_PROPRIEDADES, largura)
+    altura_linha = medir(layout, TEXTO_FONTE_MOLDURA, _FONTE_PROPRIEDADES)[1]
+    topo = base - _MARCA_MOLDURA - 1 - altura_linha - (len(linhas) - 1) * 4
+    _linhas_no_quadro(layout, (x, topo, largura, base - topo), linhas, passo=4)
+    _autoria(layout, x, base, _MARCA_MOLDURA)
+    return topo
+
+
 def _montar_moldura(
     project: QgsProject, layout: QgsPrintLayout, mapa: QgsLayoutItemMap, moldura: Moldura, summary: ParcelSummary, title: str,
     prancha: Prancha, logo: Path | None,
@@ -485,18 +501,20 @@ def _montar_moldura(
         return
 
     assert moldura.imovel and moldura.tecnico and moldura.legenda and moldura.orientacao
-    _linhas_no_quadro(layout, _quadro(layout, moldura, moldura.imovel, "Dados do imóvel"),
-                      _metadata_lines(summary.properties) or ["Não informados no arquivo."])
+    imovel = _quadro(layout, moldura, moldura.imovel, "Dados do imóvel")
+    _linhas_no_quadro(layout, imovel, _metadata_lines(summary.properties) or ["Não informados no arquivo."])
+    if prancha.legenda in _FONTE_NO_IMOVEL:
+        _rodape_fonte_autoria(layout, imovel)
     vertices = f"Vértices: {len(summary.vertices)}" + ("" if moldura.tabela else " (lista no memorial)")
     tecnico = _quadro(layout, moldura, moldura.tecnico, "Dados técnicos")
     linhas = [f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", f"Área: {summary.area_ha:.4f} ha",
               f"Perímetro: {summary.perimetro_m:.2f} m", vertices]
-    # Fonte e autoria (metadados do guia) só onde cabem abaixo das linhas: hoje, o quadro alto do Mapa alto.
-    # A linha nova começa em len(linhas) * 4,5 mm e tem ~3,5 mm; depois, 1 mm de folga e a marca.
-    rodape = tecnico[3] >= len(linhas) * 4.5 + 3.5 + 1 + _MARCA_MOLDURA
+    # Fonte e autoria (metadados do guia) só onde cabem abaixo das linhas, com passo de 4 mm: hoje, o Compacto.
+    # A linha nova começa em len(linhas) * 4 mm e tem ~3,75 mm; depois, 1 mm de folga e a marca.
+    rodape = tecnico[3] >= len(linhas) * 4 + 3.75 + 1 + _MARCA_MOLDURA
     if rodape:
         linhas.append(TEXTO_FONTE_MOLDURA)
-    _linhas_no_quadro(layout, tecnico, linhas)
+    _linhas_no_quadro(layout, tecnico, linhas, passo=4 if rodape else 4.5)
     if rodape:
         _autoria(layout, tecnico[0], tecnico[1] + tecnico[3], _MARCA_MOLDURA)
     area = _quadro(layout, moldura, moldura.legenda, "Legenda")
@@ -508,12 +526,7 @@ def _montar_moldura(
         if not rodape and prancha.legenda in _FONTE_NA_TABELA:
             # Quadro técnico baixo: fonte e autoria no rodapé da tabela. A tabela perde a altura reservada e mostra
             # menos linhas, com o aviso; a lista completa fica no memorial.
-            ax, ay, alargura, aaltura = area
-            base = ay + aaltura
-            fonte_y = base - _MARCA_MOLDURA - 1 - medir(layout, TEXTO_FONTE_MOLDURA, _FONTE_PROPRIEDADES)[1]
-            area = (ax, ay, alargura, fonte_y - 1 - ay)
-            _linhas_no_quadro(layout, (ax, fonte_y, alargura, base - fonte_y), [TEXTO_FONTE_MOLDURA])
-            _autoria(layout, ax, base, _MARCA_MOLDURA)
+            area = (*area[:3], _rodape_fonte_autoria(layout, area) - 1 - area[1])
         _tabela_no_quadro(layout, area, summary)
     if moldura.encarte:
         _encarte_regional(project, layout, summary, moldura.encarte)
@@ -573,7 +586,7 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
         "CC BY 4.0 · geometria simplificada para encarte",
         "Localização indicativa — não representa limite cadastral",
     )):
-        rotulo = _label(layout, texto, 4, x, y + altura - 11 + indice * 3)
+        rotulo = _label(layout, texto, _FONTE_MINIMA, x, y + altura - 11 + indice * 3)
         rotulo.attemptResize(QgsLayoutSize(largura, 3))
 
 

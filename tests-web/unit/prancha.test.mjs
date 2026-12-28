@@ -357,7 +357,7 @@ test("espessuraTexto usa o milímetro do catálogo e, sem catálogo, só o pixel
 test("Quadros à direita coloca o encarte na coluna lateral e a tabela abaixo do mapa", () => {
   const layout = layoutDe("quadros");
   assert.deepEqual(layout.mapa, [8, 25, 205, 125]);
-  assert.deepEqual(layout.encarte, [217, 25, 72, 50]);
+  assert.deepEqual(layout.encarte, [217, 25, 72, 56]);
   assert.deepEqual(layout.quadros.tabela, [8, 153, 205, 49]);
 });
 
@@ -398,7 +398,7 @@ test("layoutDe, formatoTexto e legendaTexto", () => {
 
 // ---- Prévia esquemática da folha: as mesmas medidas das miniaturas, em % do corpo ----
 
-import { paginaEsquema, QUADRO_TITULOS } from "../../worker/web/js/prancha.js";
+import { paginaEsquema, QUADRO_TITULOS, reservaInferior } from "../../worker/web/js/prancha.js";
 
 test("paginaEsquema: Mapa alto reserva o rodapé em três colunas e mostra o encarte regional", () => {
   const e = paginaEsquema(layoutDe("retrato"));
@@ -407,6 +407,11 @@ test("paginaEsquema: Mapa alto reserva o rodapé em três colunas e mostra o enc
   assert.ok(e.quadros[1].caixa.left < e.quadros[0].caixa.left && e.quadros[0].caixa.left < e.quadros[2].caixa.left);
   assert.deepEqual(e.quadros.find(({ nome }) => nome === "encarte").caixa,
     { left: 66.67, top: 69.4, width: 29.52, height: 29.48 });
+});
+
+test("reservaInferior: fração do mapa sob os quadros, só no Compacto", () => {
+  assert.equal(reservaInferior(layoutDe("aberto")), 35 / 177);
+  for (const layout of LAYOUTS) if (layout.valor !== "aberto") assert.equal(reservaInferior(layout), 0, layout.valor);
 });
 
 test("o marcador de autoria cabe no quadro curto da prévia", () => {

@@ -31,6 +31,7 @@ import {
   pranchaFields,
   pranchaTitle,
   polygonStyle,
+  reservaInferior,
   resumoEnvio,
   validateLogo,
   validatePrancha,
@@ -356,7 +357,7 @@ function showPrancha(prancha, visible = true) {
   const estilo = polygonStyle(prancha, catalogo.estilos); // o mesmo que o mapa acabou de aplicar
   const colors = { contorno: estilo.color, preenchimento: estilo.fillColor };
   renderAmostraPoligono(ui.preview, estilo);
-  renderPranchaHead(ui.pranchaHead, visible ? { ...prancha, colors, opacity: estilo.fillOpacity } : null);
+  renderPranchaHead(ui.pranchaHead, $("prancha-miniatura"), visible ? { ...prancha, colors, opacity: estilo.fillOpacity } : null);
 }
 
 /** Prancha do job vinda da API: a logo só pela rota autenticada do próprio job. */
@@ -407,7 +408,9 @@ function showEnvio() {
   ui.paginaTexto.textContent = `${formato.nome}, ${formato.medida}`;
   ui.elementosTexto.textContent = `Norte, escala e dados do imóvel${layout.quadros.tabela ? "; tabela de vértices" : ". Vértices só no memorial"}`;
   // A folha segue o que está na tela: o job aberto usa o layout dele; sem job, o escolhido em Modelos.
-  renderFormato(document, vendoJob() ? layoutDe(state.job?.prancha?.legenda) : layout);
+  const daFolha = vendoJob() ? layoutDe(state.job?.prancha?.legenda) : layout;
+  renderFormato(document, daFolha);
+  mapView.setReserva(reservaInferior(daFolha));
   renderRascunho(layout);
   showDocumento();
 }

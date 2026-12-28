@@ -2,7 +2,7 @@ import { test, expect, request as playwrightRequest } from "@playwright/test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { escolherLayout } from "./helpers.mjs";
+import { abrirPainel, escolherLayout } from "./helpers.mjs";
 import { LAYOUTS, paginaEsquema } from "../../worker/web/js/prancha.js";
 
 // Prévia esquemática na folha central: mapa e quadros do modelo, nas medidas das miniaturas (e do PDF).
@@ -105,6 +105,79 @@ test("a folha mostra mapa e quadros de cada modelo, nas medidas das miniaturas, 
     expect(q.fundo, `Compacto/${q.nome}`).not.toBe("rgba(0, 0, 0, 0)");
   }
   await expect(page.locator('[data-quadros] [data-quadro="tabela"]')).toHaveCount(0);
+});
+
+for (const comLogo of [false, true]) {
+  test(`título e responsável no centro da faixa e dentro dela em todos os modelos, ${comLogo ? "com" : "sem"} logo`, async ({ page }) => {
+    await abrir(page);
+    await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
+    await expect(polygon(page)).toHaveCount(1);
+    await abrirPainel(page, "textos");
+    await page.getByTestId("prancha-input-projeto").fill("Loteamento Fictício");
+    await page.getByTestId("prancha-input-responsavel").fill("Eng. Fictícia");
+    if (comLogo) {
+      const logo = await page.evaluate(() => {
+        const c = Object.assign(document.createElement("canvas"), { width: 400, height: 100 });
+        c.getContext("2d").fillRect(0, 0, 400, 100);
+        return c.toDataURL("image/png").split(",")[1];
+      });
+      await page.getByTestId("prancha-input-logo").setInputFiles({ name: "l.png", mimeType: "image/png", buffer: Buffer.from(logo, "base64") });
+      await expect(page.getByTestId("prancha-logo")).toBeVisible();
+    }
+    for (const { valor } of LAYOUTS) {
+      await escolherLayout(page, valor);
+      const m = await page.evaluate(() => {
+        const el = (id) => document.querySelector(`[data-testid="${id}"]`);
+        const texto = (no) => {
+          const r = document.createRange();
+          r.selectNodeContents(no);
+          return r.getBoundingClientRect().toJSON();
+        };
+        return {
+          faixa: el("prancha-head").getBoundingClientRect().toJSON(),
+          textos: ["prancha-title", "prancha-responsavel"].map((id) => texto(el(id))),
+          lados: ["prancha-legenda", "prancha-logo"].map(el).filter((n) => !n.hidden).map((n) => n.getBoundingClientRect().toJSON()),
+        };
+      });
+      for (const t of m.textos) {
+        expect(Math.abs((t.left + t.right) / 2 - (m.faixa.left + m.faixa.right) / 2), `${valor}: centro`).toBeLessThanOrEqual(2);
+        expect(t.top, `${valor}: topo`).toBeGreaterThanOrEqual(m.faixa.top - 0.5);
+        expect(t.bottom, `${valor}: base`).toBeLessThanOrEqual(m.faixa.bottom + 0.5);
+        for (const l of m.lados) expect(l.right <= t.left + 0.5 || l.left >= t.right - 0.5, `${valor}: lado sobre o texto`).toBe(true);
+      }
+      for (const l of m.lados) {
+        expect(l.left, `${valor}: lado`).toBeGreaterThanOrEqual(m.faixa.left);
+        expect(l.right, `${valor}: lado`).toBeLessThanOrEqual(m.faixa.right);
+      }
+    }
+  });
+}
+
+test("Compacto: o polígono fica inteiro acima dos quadros, ao trocar de modelo, enquadrar e centralizar", async ({ page }) => {
+  await abrir(page);
+  for (const arquivo of ["gleba_rural_exemplo.geojson", ...IMOVEIS]) {
+    await escolherLayout(page, "largo");
+    await page.getByTestId("upload-input").setInputFiles(fixture(arquivo));
+    await expect(polygon(page)).toHaveCount(1);
+    await escolherLayout(page, "aberto");
+    for (const botao of [null, "polygon-fit", "map-center"]) {
+      if (botao) await page.getByTestId(botao).click();
+      await page.waitForTimeout(500); // fim da animação
+      const m = await medir(page);
+      const rotulo = `${arquivo}/${botao}`;
+      expect(m.poligono.y, rotulo).toBeGreaterThanOrEqual(m.mapa.y);
+      expect(m.poligono.y + m.poligono.h, rotulo).toBeLessThanOrEqual(Math.min(...m.quadros.map((q) => q.y)));
+    }
+  }
+});
+
+test("miniaturas mostram o encarte onde o modelo tem um", async ({ page }) => {
+  await abrir(page);
+  await abrirPainel(page, "modelos");
+  for (const { valor, encarte } of LAYOUTS) {
+    const cartao = page.locator(".prancha-layout-card", { has: page.getByTestId(`prancha-layout-${valor}`) });
+    await expect(cartao.locator(".mini-encarte"), valor).toHaveCount(encarte ? 1 : 0);
+  }
 });
 
 test("legibilidade na tela: imóvel alongado e com muitos vértices em pé, deitado e no Moderno", async ({ page }) => {

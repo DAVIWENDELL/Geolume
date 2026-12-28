@@ -176,6 +176,9 @@ Layouts da prancha (mapa.pdf):
   Em Quadros à direita (`quadros`), o encarte regional fica na coluna lateral e a
   tabela de vértices ocupa a faixa inferior, abaixo do mapa, sem sobrepor a geometria.
   `tests/test_enquadramento_visivel.py` verifica o contorno nos PDFs renderizados a 300 dpi.
+- Fonte da geometria e marca "Gerado pelo GeoLume" saem nos oito layouts. Nas molduras: `retrato` no
+  painel central, `quadros` e `moderno` no rodapé da tabela, `largo` no rodapé de "Dados do imóvel" e
+  `aberto` em "Dados técnicos".
 - Encarte regional, apenas nas molduras `retrato` (Mapa alto) e `quadros` (Quadros à direita): Brasil e UF destacada a partir da malha IBGE 2025 generalizada, marcador no centroide indicativo e atribuição/limitação impressas no próprio encarte. A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa limite cadastral.
 - Tabela de vértices: entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
