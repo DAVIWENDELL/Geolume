@@ -16,7 +16,7 @@ from geolume_worker.metrics import PhaseTimer
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="geolume_worker")
     sub = parser.add_subparsers(dest="comando", required=True)
-    run = sub.add_parser("run", help="gera mapa.pdf e resultado.json para um GeoJSON")
+    run = sub.add_parser("run", help="gera mapa.pdf, memorial.pdf e resultado.json para um GeoJSON")
     run.add_argument("--input", required=True, type=Path)
     run.add_argument("--output", required=True, type=Path)
     run.add_argument("--job-id")

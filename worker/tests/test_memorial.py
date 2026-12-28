@@ -110,11 +110,11 @@ def test_fontes_nao_diminuem(qgis_app, tmp_path):
     assert tamanhos == {16, 12, 10, 8}
 
 
-def test_seis_vertices_mesmas_posicoes(qgis_app, fixtures_dir):
+def test_seis_vertices_organizados_sem_grandes_vazios(qgis_app, fixtures_dir):
     projeto, layout = montar_memorial(process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson")))
     rotulos = {item.currentText(): item for item in layout.items() if isinstance(item, QgsLayoutItemLabel)}
-    assert rotulos["Quadro de vértices"].positionWithUnits().y() == pytest.approx(88)
-    assert rotulos["Descrição perimetral"].positionWithUnits().y() == pytest.approx(145)
+    assert rotulos["Quadro de vértices"].positionWithUnits().y() < 80
+    assert rotulos["Descrição perimetral"].positionWithUnits().y() < 130
     assert layout.pageCollection().pageCount() == 1
 
 

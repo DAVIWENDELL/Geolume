@@ -17,7 +17,7 @@ const PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=",
   "base64",
 );
-const TITULO_PADRAO = "GeoLume — Mapa de Localização";
+const TITULO_PADRAO = "GEOLUME — MAPA DE LOCALIZAÇÃO";
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
 
 const polygon = (page) => page.getByTestId("preview-map").locator("path.geolume-poligono");
@@ -123,7 +123,7 @@ test("personalizada: cabeçalho e polígono seguem o formulário; PDF sai com as
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
   await expect(polygon(page)).toHaveCount(1);
 
-  await expect(page.getByTestId("prancha-title")).toHaveText("Loteamento Sol [% 1+1 %] — Mapa de Localização");
+  await expect(page.getByTestId("prancha-title")).toHaveText("LOTEAMENTO SOL [% 1+1 %] — MAPA DE LOCALIZAÇÃO");
   await expect(page.getByTestId("prancha-responsavel")).toHaveText("Responsável técnico: Eng. Ana env('PATH')");
   await expect(page.getByTestId("prancha-logo")).toBeVisible();
   await expect(page.getByTestId("prancha-logo")).toHaveAttribute("src", /^blob:/);
@@ -158,7 +158,7 @@ test("personalizada: cabeçalho e polígono seguem o formulário; PDF sai com as
   expect(contarPixels(raster, sobreBranco(hex(fill), alfa), 4), "preenchimento no PDF").toBeGreaterThan(5_000);
 
   const texto = poppler(["pdftotext", "-layout", "-", "-"], pdf).toString("utf-8");
-  expect(texto).toContain("Loteamento Sol [% 1+1 %] — Mapa de Localização");
+  expect(texto).toContain("LOTEAMENTO SOL [% 1+1 %] — MAPA DE LOCALIZAÇÃO");
   expect(texto).toContain("Responsável técnico: Eng. Ana env('PATH')");
   expect(texto).toContain("Limite do imóvel");
 });
@@ -180,7 +180,7 @@ test("histórico: job sem prancha usa o padrão; job personalizado usa a prancha
   await abrir(page);
   await abrirJob(page, taskId);
   await expect(polygon(page)).toHaveCount(1);
-  await expect(page.getByTestId("prancha-title")).toHaveText("Condomínio Norte — Mapa de Localização");
+  await expect(page.getByTestId("prancha-title")).toHaveText("CONDOMÍNIO NORTE — MAPA DE LOCALIZAÇÃO");
   await expect(polygon(page)).toHaveAttribute("stroke", "#0000FF");
   await expect(polygon(page)).toHaveAttribute("fill", "#00FF00");
   await expect(page.getByTestId("prancha-logo")).toBeHidden();
@@ -200,7 +200,7 @@ test("HTML nos campos vira texto: nada é interpretado", async ({ page }) => {
   await campo(page, "projeto").fill(projeto);
   await campo(page, "responsavel").fill(responsavel);
   await page.getByTestId("upload-input").setInputFiles(fixture("gleba_rural_exemplo.geojson"));
-  await expect(page.getByTestId("prancha-title")).toHaveText(`${projeto} — Mapa de Localização`);
+  await expect(page.getByTestId("prancha-title")).toHaveText(`${projeto} — MAPA DE LOCALIZAÇÃO`.toLocaleUpperCase("pt-BR"));
   await expect(page.getByTestId("prancha-responsavel")).toHaveText(`Responsável técnico: ${responsavel}`);
   await expect(page.getByTestId("prancha-head").locator("script, img:not([data-testid=prancha-logo])")).toHaveCount(0);
   expect(await page.evaluate(() => window.__xss)).toBeUndefined();
@@ -354,7 +354,7 @@ test("cartões de layout: oito rádios nomeados no grupo Layout da prancha, nave
   await abrir(page);
   await abrirPainel(page, "modelos");
   const grupo = page.getByRole("group", { name: "Layout da prancha" });
-  for (const nome of ["Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Mapa aberto", "Mapa alto", "Moderno"]) {
+  for (const nome of ["Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Compacto", "Mapa alto", "Moderno"]) {
     await expect(grupo.getByRole("radio", { name: nome, exact: true })).toHaveCount(1);
   }
   await expect(grupo.getByRole("radio")).toHaveCount(8);
@@ -481,7 +481,7 @@ test("os oito modelos: cada envio assíncrono gera o mapa.pdf do próprio modelo
     const lista = palavras(pdf);
     const texto = lista.map((p) => p.texto).join(" ");
     expect(texto, valor).toContain("Sítio Boa Vista");
-    // Tabela de vértices: em todos, menos no Mapa aberto, que manda a lista para o memorial.
+    // Tabela de vértices: em todos, menos no Compacto, que manda a lista para o memorial.
     expect(Boolean(rotulo(lista, "Tabela de vértices")), valor).toBe(Boolean(quadros.tabela));
     if (!quadros.tabela) expect(texto, valor).toContain("(lista no memorial)");
 

@@ -96,7 +96,7 @@ test("criar nova versão: rascunho com GeoJSON e prancha do job; processar cria 
   await expect(polygon(page)).toHaveCount(1);
   await expect(polygon(page)).toHaveAttribute("stroke", "#123456");
   await expect(polygon(page)).toHaveAttribute("fill-opacity", "0.6");
-  await expect(page.getByTestId("prancha-title")).toHaveText(`${PRANCHA.projeto} — Mapa de Localização`);
+  await expect(page.getByTestId("prancha-title")).toHaveText(`${PRANCHA.projeto} — MAPA DE LOCALIZAÇÃO`.toLocaleUpperCase("pt-BR"));
   await expect(page.getByTestId("prancha-logo")).toBeVisible();
   await abrirPainel(page, "textos");
   await expect(campo(page, "projeto")).toHaveValue(PRANCHA.projeto);

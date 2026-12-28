@@ -25,6 +25,42 @@ def test_run_job_gera_artefatos(qgis_app, fixtures_dir, tmp_path):
     assert result.peak_rss_mb > 0
 
 
+@pytest.mark.parametrize("legenda", ["nenhuma", "retrato", "quadros"])
+@pytest.mark.parametrize("fixture", ["gleba_rural_exemplo", "lote_boa_vista"])
+def test_area_perimetro_crs_e_vertices_iguais_nos_tres_artefatos(qgis_app, fixtures_dir, tmp_path, fixture, legenda):
+    """O mesmo job diz a mesma coisa no mapa.pdf, no memorial.pdf e no resultado.json.
+
+    Os números são extraídos inteiros (não como trecho), para que uma casa decimal a mais em um artefato falhe.
+    """
+    import re
+
+    import pdf_verif
+
+    result = run_job(fixtures_dir / f"{fixture}.geojson", tmp_path, job_id="coerencia",
+                     prancha=None if legenda == "nenhuma" else {"legenda": legenda})
+    dados = json.loads(result.json_path.read_text(encoding="utf-8"))
+    mapa = " ".join(pdf_verif.texto(result.pdf_path).split())
+    memorial = " ".join(pdf_verif.texto(result.memorial_path).split())
+    area, perimetro = f"{dados['area_ha']:.4f}", f"{dados['perimetro_m']:.2f}"
+    epsg = dados["crs_saida"].removeprefix("EPSG:")
+    n = len(dados["vertices"])
+    numero = r"(\d[\d.]*\d)"
+
+    def todos(padrao: str, texto: str) -> set[str]:
+        return set(re.findall(padrao, texto))
+
+    rotulo = f"{fixture}/{legenda}"
+    assert todos(rf"Área: {numero} ha", mapa) == {area}, rotulo
+    assert todos(rf"Perímetro: {numero} m\b", mapa) == {perimetro}, rotulo
+    assert todos(r"EPSG:(\d+)", mapa) - {"4674"} == {epsg}, rotulo  # 4674: lat/long do quadro de coordenadas
+    assert todos(r"Vértices: (\d+)", mapa) == {str(n)}, rotulo
+
+    assert todos(rf"[Áá]rea(?:: | de ){numero} (?:ha|hectares)", memorial) == {area}, rotulo
+    assert todos(rf"[Pp]erímetro(?:: | de ){numero} (?:m|metros)\b", memorial) == {perimetro}, rotulo
+    assert todos(r"EPSG:(\d+)", memorial) == {epsg}, rotulo
+    assert todos(r"\bV(\d+)\b", memorial) == {str(i) for i in range(1, n + 1)}, rotulo
+
+
 def test_artefatos_reais_do_qgis_passam_na_integridade(qgis_app, fixtures_dir, tmp_path):
     import integridade
 
@@ -145,14 +181,14 @@ def _gravar_logo(tmp_path, job_id):
 def test_run_job_sem_prancha_mantem_o_mapa_de_hoje(qgis_app, fixtures_dir, tmp_path):
     result = run_job(fixtures_dir / "lote_simples.geojson", tmp_path, prancha=None)
     texto = _pdf_texto(result.pdf_path)
-    assert "GeoLume — Mapa de Localização" in texto and "Responsável" not in texto
+    assert "GEOLUME — MAPA DE LOCALIZAÇÃO" in texto and "Responsável" not in texto
 
 
 def test_run_job_aplica_a_prancha_so_no_mapa(qgis_app, fixtures_dir, tmp_path):
     prancha = {"projeto": "Loteamento Sol", "responsavel": "Eng. Ana", "legenda": "lateral"}
     result = run_job(fixtures_dir / "lote_simples.geojson", tmp_path, job_id="abc", prancha=prancha)
     mapa = _pdf_texto(result.pdf_path)
-    assert "Loteamento Sol — Mapa de Localização" in mapa
+    assert "LOTEAMENTO SOL — MAPA DE LOCALIZAÇÃO" in mapa
     assert "Responsável técnico: Eng. Ana" in mapa and "Limite do imóvel" in mapa
     memorial = _pdf_texto(result.memorial_path)
     assert "Loteamento Sol" not in memorial and "Eng. Ana" not in memorial  # memorial inalterado

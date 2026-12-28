@@ -45,8 +45,8 @@ npm run test:e2e
 ## Fluxo principal
 
 1. O usuário envia um GeoJSON contendo um polígono.
-2. A API valida e encaminha o processamento.
-3. O worker executa o processamento geoespacial com PyQGIS.
+2. No envio assíncrono usado pela tela (`POST /jobs/async`), a API confere a sessão, a extensão `.geojson`, o tamanho do envio e as opções da prancha (com a logo), grava o arquivo e enfileira o job. O conteúdo do GeoJSON (CRS, geometria, vértices) não é validado nesse momento.
+3. O worker valida o GeoJSON antes de processar e executa o processamento geoespacial com PyQGIS. Entrada inválida deixa o job como `failed`, e o status mostra o código e a mensagem do erro de validação, sem caminhos nem exceções internas.
 4. Os artefatos gerados ficam disponíveis para consulta e download.
 
 ## Estrutura do projeto
@@ -64,4 +64,4 @@ O memorial gerado atualmente é preliminar e não deve ser tratado como document
 
 ## Status
 
-Projeto em desenvolvimento.
+MVP funcional para demonstração local com dados fictícios. O sistema não está publicado para clientes nem validado para produção. Consulte [`docs/MVP_DEMO.md`](docs/MVP_DEMO.md) para o escopo implementado, roteiro de demonstração e limitações.

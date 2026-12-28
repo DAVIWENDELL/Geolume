@@ -97,7 +97,7 @@ test("tema: claro por padrão; escuro e automático valem na hora e continuam ap
   expect(await cor("html", "colorScheme")).toBe("dark"); // controles nativos no escuro
   // A folha é a prévia do mapa.pdf: continua papel branco com texto escuro.
   expect(await cor(".folha", "backgroundColor")).toBe("rgb(255, 255, 255)");
-  expect(await cor(".prancha-title", "color")).toBe("rgb(23, 36, 31)");
+  expect(await cor(".prancha-title", "color")).toBe("rgb(9, 61, 48)");
   // A logo (letras verde-escuras) ganha uma placa clara; o arquivo não muda.
   expect(await cor(".topo-logo", "backgroundColor")).not.toBe("rgba(0, 0, 0, 0)");
   // A navegação é uma faixa escura nos dois temas: o item ativo das propriedades segue com texto branco.

@@ -185,8 +185,8 @@ def montar_memorial(summary: ParcelSummary) -> tuple[QgsProject, QgsPrintLayout]
     )
     # Quebra por largura medida (fonte proporcional): nada passa da margem direita.
     fim = paginador.bloco(32, quebrar_por_largura(layout, identificacao, 10, LARGURA), 10)
-    # Na primeira página as seções mantêm as posições de antes (88 e 145 mm).
-    y = fim + 6 if paginador.pagina else max(88, fim + 6)
+    # Mantém um respiro uniforme, sem reservar grandes faixas vazias antes das seções.
+    y = fim + 10
     fim = paginador.bloco(
         y,
         _linhas_tabela(summary),
@@ -195,7 +195,7 @@ def montar_memorial(summary: ParcelSummary) -> tuple[QgsProject, QgsPrintLayout]
         titulo_continuacao="Quadro de vértices (continuação)",
         cabecalho=_CABECALHO_TABELA,
     )
-    y = fim + 8 if paginador.pagina else max(145, fim + 8)
+    y = fim + 10
     descricao = quebrar_por_largura(layout, memorial_text(summary), 10, LARGURA)
     paginador.bloco(y, descricao, 10, titulo="Descrição perimetral")
     return project, layout

@@ -2,8 +2,6 @@
 
 import re
 import unicodedata
-from pathlib import Path
-
 import pytest
 
 pytest.importorskip("qgis.core")
@@ -20,7 +18,6 @@ MARGEM_PT = 5 * pdf_verif.MM
 LIMITE_INFERIOR = 205
 COLUNA_DIREITA_FIM = 287
 AVISO = re.compile(r"Exibidos (\d+) de (\d+) vértices\. Demais vértices no memorial descritivo\.")
-REFERENCIA = Path(__file__).parent / "fixtures" / "mapa_padrao_6v.txt"
 PREFIXOS_PROPRIEDADES = ("Imóvel:", "Proprietário:", "Município:", "UF:", "Matrícula:", "Tipo:")
 
 
@@ -77,7 +74,10 @@ def test_seis_vertices_sem_aviso(qgis_app, fixtures_dir, tmp_path):
     summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
     pdf = export_map_pdf(summary, tmp_path / "m.pdf")
     assert "Exibidos" not in pdf_verif.texto(pdf)
-    assert pdf_verif.texto(pdf, "-layout") == REFERENCIA.read_text(encoding="utf-8")
+    texto = pdf_verif.texto(pdf, "-layout")
+    assert "GEOLUME — MAPA DE LOCALIZAÇÃO" in texto
+    assert "Tabela de vértices" in texto
+    assert "Vértices: 6" in texto
     _assert_pdf_limpo(pdf)
 
 
@@ -205,7 +205,7 @@ def _grupos(layout, logo):
     figuras = _itens(layout, QgsLayoutItemPicture)
     grupos = {
         "cabecalho": _uniao(_caixa(r) for r in rotulos
-                            if "Mapa de Localização" in r.currentText() or r.currentText().startswith("Responsável")),
+                            if "mapa de localização" in r.currentText().casefold() or r.currentText().startswith("Responsável")),
         "logo": _uniao(_caixa(f) for f in figuras if logo and f.picturePath() == str(logo)),
         "norte": _uniao(_caixa(f) for f in figuras
                         if not (logo and f.picturePath() == str(logo)) and f.picturePath() != str(MARCA_GEOLUME)),

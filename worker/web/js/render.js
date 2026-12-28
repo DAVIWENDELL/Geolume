@@ -256,8 +256,8 @@ function miniatura({ pagina: [largura, altura], mapa, quadros, moderna, solto })
     pai.append(r);
   };
   ret(svg, "mini-folha", 0, 0, largura, altura);
-  if (moderna) ret(svg, "mini-faixa", 8, 6, largura - 16, 18);
-  ret(svg, "mini-titulo", moderna ? 14 : mapa[0], 11, largura * 0.4, 7);
+  ret(svg, "mini-faixa", 8, 6, largura - 16, 18);
+  ret(svg, "mini-titulo", largura * 0.18, 8, largura * 0.64, 6);
   ret(svg, "mini-mapa", ...mapa);
   for (const [nome, caixa] of Object.entries(quadros)) {
     if (!caixa) continue;
@@ -301,7 +301,9 @@ function renderPagina(doc, folha, esquema) {
   corpo.style.setProperty("--fracao-mapa", String(esquema.fracaoMapa));
   posicao(doc.querySelector('[data-testid="preview-map"]'), esquema.mapa);
   doc.querySelector("[data-quadros]").replaceChildren(...esquema.quadros.map(({ nome, titulo, caixa }) => {
-    const quadro = el("div", { class: "quadro", "data-quadro": nome });
+    const atributos = { class: "quadro", "data-quadro": nome };
+    if (nome === "autoria") atributos["aria-label"] = "Autoria: Gerado pelo GeoLume";
+    const quadro = el("div", atributos);
     posicao(quadro, caixa);
     quadro.append(el("span", { class: "quadro-titulo" }, titulo));
     return quadro;

@@ -44,6 +44,7 @@ function medir(page) {
         return {
           nome: q.dataset.quadro, texto: titulo.textContent, ...caixa(q),
           fonte: parseFloat(getComputedStyle(titulo).fontSize),
+          fundo: getComputedStyle(q).backgroundColor,
           cortadoX: titulo.scrollWidth > titulo.clientWidth + 1,
           tituloDentro: titulo.getBoundingClientRect().bottom <= q.getBoundingClientRect().bottom + 0.5,
         };
@@ -78,17 +79,31 @@ test("a folha mostra mapa e quadros de cada modelo, nas medidas das miniaturas, 
     else expect(m.mapa.h, layout.valor).toBeGreaterThanOrEqual(199.5);
     expect(m.rolagem, layout.valor).toBeLessThanOrEqual(0);
 
-    // Faixa de título só no Moderno: o cabeçalho da folha fica verde, com o texto claro.
+    if (layout.valor === "nenhuma") {
+      await expect(page.locator('[data-quadro="autoria"]')).toHaveAttribute("aria-label", "Autoria: Gerado pelo GeoLume");
+    }
+
+    // Faixa de título em todos os modelos; o Moderno mantém a faixa verde mais escura.
     const fundo = await page.getByTestId("prancha-head").evaluate((el) => getComputedStyle(el).backgroundColor);
     if (layout.moderna) {
       expect(fundo, layout.valor).toBe("rgb(9, 61, 48)");
       await expect(page.getByTestId("prancha-title")).toHaveCSS("color", "rgb(255, 255, 255)");
     } else {
-      expect(fundo, layout.valor).toBe("rgba(0, 0, 0, 0)");
+      expect(fundo, layout.valor).toBe("rgb(227, 241, 232)");
+      await expect(page.getByTestId("prancha-title")).toHaveCSS("color", "rgb(9, 61, 48)");
     }
   }
-  await expect(page.locator('[data-quadros] [data-quadro="tabela"]')).toHaveCount(1); // Moderno, o último, tem tabela
+  // Escolha explícita: não depende da ordem de LAYOUTS nem do último modelo do laço.
+  await escolherLayout(page, "moderno");
+  await expect(page.locator('[data-quadros] [data-quadro="tabela"]')).toHaveCount(1); // Moderno tem tabela
   await escolherLayout(page, "aberto");
+  const compacto = await medir(page);
+  for (const q of compacto.quadros) {
+    const sobrepoeMapa = q.x < compacto.mapa.x + compacto.mapa.w && compacto.mapa.x < q.x + q.w &&
+      q.y < compacto.mapa.y + compacto.mapa.h && compacto.mapa.y < q.y + q.h;
+    expect(sobrepoeMapa, `Compacto/${q.nome}`).toBe(true);
+    expect(q.fundo, `Compacto/${q.nome}`).not.toBe("rgba(0, 0, 0, 0)");
+  }
   await expect(page.locator('[data-quadros] [data-quadro="tabela"]')).toHaveCount(0);
 });
 
@@ -178,8 +193,12 @@ test("legibilidade no PDF A4: os dois imóveis cabem no quadro do mapa, grandes,
         expect(p.w >= w * 0.6 || p.h >= h * 0.6, `${rotulo}: ${JSON.stringify(p)}`).toBe(true);
 
         const texto = poppler(["pdftotext", "-layout", "-", "-"], pdf).toString("utf-8").replace(/\s+/g, " ");
-        if (arquivo === "imovel_muitos_vertices.geojson") expect(texto, rotulo).toMatch(/Exibidos \d+ de 240 vértices/);
-        else expect(texto, rotulo).not.toContain("Exibidos");
+        if (arquivo === "imovel_muitos_vertices.geojson" && valor !== "retrato") {
+          expect(texto, rotulo).toMatch(/Exibidos \d+ de 240 vértices/);
+        } else {
+          expect(texto, rotulo).not.toContain("Exibidos");
+        }
+        if (valor === "retrato") expect(texto, rotulo).toContain("(lista no memorial)");
         expect(texto, rotulo).toContain("Fictícia");
       }
     }

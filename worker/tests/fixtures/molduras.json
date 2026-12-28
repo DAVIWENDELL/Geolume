@@ -8,37 +8,43 @@
       8,
       25,
       205,
-      177
+      125
     ],
     "imovel": [
       217,
-      25,
+      80,
       72,
-      40
+      34
     ],
     "tecnico": [
       217,
-      68,
+      117,
       72,
-      28
+      27
     ],
     "legenda": [
       217,
-      99,
+      147,
       72,
       18
     ],
     "orientacao": [
       217,
-      120,
+      168,
       72,
       30
     ],
     "tabela": [
-      217,
+      8,
       153,
-      72,
+      205,
       49
+    ],
+    "encarte": [
+      217,
+      25,
+      72,
+      50
     ],
     "moderna": false
   },
@@ -83,6 +89,7 @@
       108,
       56
     ],
+    "encarte": null,
     "moderna": false
   },
   "aberto": {
@@ -94,7 +101,7 @@
       8,
       25,
       281,
-      139
+      177
     ],
     "imovel": [
       8,
@@ -121,6 +128,7 @@
       35
     ],
     "tabela": null,
+    "encarte": null,
     "moderna": false
   },
   "retrato": {
@@ -132,37 +140,28 @@
       8,
       25,
       194,
-      170
+      178
     ],
     "imovel": [
-      8,
-      198,
-      64,
-      40
-    ],
-    "tecnico": [
       75,
-      198,
-      60,
-      40
+      210,
+      62,
+      79
     ],
+    "tecnico": null,
     "legenda": [
-      138,
-      241,
-      64,
-      48
-    ],
-    "orientacao": [
-      138,
-      198,
-      64,
-      40
-    ],
-    "tabela": [
       8,
-      241,
-      127,
-      48
+      210,
+      62,
+      79
+    ],
+    "orientacao": null,
+    "tabela": null,
+    "encarte": [
+      140,
+      210,
+      62,
+      79
     ],
     "moderna": false
   },
@@ -207,6 +206,7 @@
       72,
       46
     ],
+    "encarte": null,
     "moderna": true
   }
 }

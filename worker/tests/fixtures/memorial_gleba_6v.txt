@@ -9,7 +9,6 @@ Sistema de referência: SIRGAS 2000 / UTM — EPSG:31983
 
 
 
-
 Quadro de vértices
 
 Vértice   Este (m)    Norte (m)    Azimute     Distância (m)

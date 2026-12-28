@@ -1,8 +1,8 @@
-# GeoLume — PoC do worker PyQGIS
+# Worker PyQGIS do GeoLume
 
-Recebe um GeoJSON com 1 polígono, reprojeta para SIRGAS 2000 / UTM, gera `mapa.pdf` + `resultado.json` e mede tempo por fase e memória. Sem API, fila ou banco: `geolume_worker.job.run_job()` é o ponto de entrada que uma task Celery vai chamar depois.
+Componente de processamento do MVP: recebe um GeoJSON com um polígono, valida e reprojeta para SIRGAS 2000 / UTM, gera `mapa.pdf`, `memorial.pdf` preliminar e `resultado.json`, e mede tempo por fase e memória. É usado pela API em jobs síncronos e pelo Celery em jobs assíncronos; `geolume_worker.job.run_job()` é o ponto de entrada.
 
-Plano: `docs/superpowers/plans/2026-09-26-poc-worker-pyqgis.md`.
+Plano original da PoC: `docs/superpowers/plans/2026-09-26-poc-worker-pyqgis.md`.
 
 ## Pré-requisitos (Windows)
 
@@ -164,12 +164,19 @@ Layouts da prancha (mapa.pdf):
   lateral" põe a legenda na coluna direita, abaixo da escala; "Legenda inferior"
   põe a legenda abaixo do mapa, ao lado da tabela. As fontes não diminuem.
 - Molduras (`geolume_worker/molduras.py`), também no campo `legenda`: `quadros`
-  (Quadros à direita), `largo` (Mapa largo), `aberto` (Mapa aberto, sem tabela: os
-  vértices ficam só no memorial), `retrato` (Mapa alto, A4 retrato) e `moderno`
+  (Quadros à direita), `largo` (Mapa largo), `aberto` (Compacto, mapa quase na folha
+  inteira com módulos informativos sobrepostos; sem tabela, os vértices ficam só no memorial), `retrato` (Mapa alto, A4 retrato) e `moderno`
   (Moderno, com faixa verde no título). Todas têm legenda e escala numérica,
   arredondada para cima com dois algarismos. A barra de escala reduz o número de
   segmentos quando os números não cabem entre as marcas (mínimo de 1,5 mm entre eles). Em coluna estreita a tabela traz só E e N;
   azimute e distância ficam no memorial.
+- No Compacto (`aberto`), o backend reenquadra a geometria na maior área livre
+  quando os módulos opacos cobririam o contorno do imóvel. O reenquadramento
+  preserva margem e legibilidade da escala; por isso, a escala pode ficar menor.
+  Em Quadros à direita (`quadros`), o encarte regional fica na coluna lateral e a
+  tabela de vértices ocupa a faixa inferior, abaixo do mapa, sem sobrepor a geometria.
+  `tests/test_enquadramento_visivel.py` verifica o contorno nos PDFs renderizados a 300 dpi.
+- Encarte regional, apenas nas molduras `retrato` (Mapa alto) e `quadros` (Quadros à direita): Brasil e UF destacada a partir da malha IBGE 2025 generalizada, marcador no centroide indicativo e atribuição/limitação impressas no próprio encarte. A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa limite cadastral.
 - Tabela de vértices: entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
   vértices no memorial descritivo." A lista completa fica sempre no memorial.

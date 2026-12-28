@@ -34,11 +34,13 @@ test("padrão: sem texto, cores atuais do PDF e sem legenda", () => {
   assert.equal(LOGO_MAX_BYTES, 2 * 1024 * 1024);
 });
 
-test("título: com projeto vira '{projeto} — Mapa de Localização'; vazio mantém o atual", () => {
-  assert.equal(pranchaTitle(""), "GeoLume — Mapa de Localização");
-  assert.equal(pranchaTitle("   "), "GeoLume — Mapa de Localização");
-  assert.equal(pranchaTitle(null), "GeoLume — Mapa de Localização");
-  assert.equal(pranchaTitle("  Loteamento Sol "), "Loteamento Sol — Mapa de Localização");
+test("título: centralizado em caixa alta, sem repetir 'Mapa de Localização'", () => {
+  assert.equal(pranchaTitle(""), "GEOLUME — MAPA DE LOCALIZAÇÃO");
+  assert.equal(pranchaTitle("   "), "GEOLUME — MAPA DE LOCALIZAÇÃO");
+  assert.equal(pranchaTitle(null), "GEOLUME — MAPA DE LOCALIZAÇÃO");
+  assert.equal(pranchaTitle("mapa de localização"), "MAPA DE LOCALIZAÇÃO");
+  assert.equal(pranchaTitle("Sítio Boa Vista"), "SÍTIO BOA VISTA — MAPA DE LOCALIZAÇÃO");
+  assert.equal(pranchaTitle("Fazenda — Mapa de Localização"), "FAZENDA — MAPA DE LOCALIZAÇÃO");
 });
 
 test("responsável: linha só quando preenchido", () => {
@@ -88,7 +90,7 @@ for (const cor of ["#12345", "red", "#GGGGGG", "#1234567", "12345F"]) {
 test("LAYOUTS: os três originais e as molduras, na ordem e com os valores de prancha.py", () => {
   assert.deepEqual(LAYOUTS.map((l) => l.valor), ["nenhuma", "lateral", "inferior", "quadros", "largo", "aberto", "retrato", "moderno"]);
   assert.deepEqual(LAYOUTS.map((l) => l.nome), [
-    "Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Mapa aberto", "Mapa alto", "Moderno"]);
+    "Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Compacto", "Mapa alto", "Moderno"]);
   assert.equal(LAYOUTS[0].descricao, "Mapa, dados do imóvel, norte, escala e tabela de vértices.");
   assert.equal(LAYOUTS[1].descricao, "Legenda na coluna direita, abaixo da escala.");
   assert.equal(LAYOUTS[2].descricao, "Legenda abaixo do mapa, ao lado da tabela.");
@@ -313,7 +315,7 @@ const mapaResumo = (itens) => Object.fromEntries(itens.map(({ rotulo, valor }) =
 
 test("resumoEnvio sem personalização: título padrão, estilo Padrão, 35% e layout Padrão", () => {
   assert.deepEqual(resumoEnvio(PRANCHA_PADRAO, { estilos: ESTILOS_RESUMO }), [
-    { rotulo: "Título", valor: "GeoLume — Mapa de Localização" },
+    { rotulo: "Título", valor: "GEOLUME — MAPA DE LOCALIZAÇÃO" },
     { rotulo: "Estilo", valor: "Padrão" },
     { rotulo: "Opacidade", valor: "35%" },
     { rotulo: "Layout", valor: "Padrão" },
@@ -324,7 +326,7 @@ test("resumoEnvio com projeto, responsável, logo, Técnico, 60% e legenda later
   const values = { ...PRANCHA_PADRAO, projeto: "Fazenda Boa Vista", responsavel: "Ana Souza", estilo: "tecnico",
     cor_contorno: "#1F2937", cor_preenchimento: "#9CA3AF", alfa_preenchimento: 0.6, legenda: "lateral" };
   assert.deepEqual(mapaResumo(resumoEnvio(values, { estilos: ESTILOS_RESUMO, logo: true })), {
-    "Título": "Fazenda Boa Vista — Mapa de Localização",
+    "Título": "FAZENDA BOA VISTA — MAPA DE LOCALIZAÇÃO",
     "Responsável": "Ana Souza",
     "Estilo": "Técnico",
     "Opacidade": "60%",
@@ -352,9 +354,35 @@ test("espessuraTexto usa o milímetro do catálogo e, sem catálogo, só o pixel
   assert.equal(espessuraTexto("padrao", []), "3 px na tela");
 });
 
+test("Quadros à direita coloca o encarte na coluna lateral e a tabela abaixo do mapa", () => {
+  const layout = layoutDe("quadros");
+  assert.deepEqual(layout.mapa, [8, 25, 205, 125]);
+  assert.deepEqual(layout.encarte, [217, 25, 72, 50]);
+  assert.deepEqual(layout.quadros.tabela, [8, 153, 205, 49]);
+});
+
+test("prévia dos três modelos originais reproduz todos os quadros do PDF", () => {
+  const [padrao, lateral, inferior] = LAYOUTS.slice(0, 3);
+  assert.deepEqual(padrao.mapa, [10, 25, 200, 122]);
+  assert.deepEqual(padrao.quadros, {
+    dados: [215, 66.5, 75, 72.03], norte: [215, 24.46, 75, 39.08], escala: [215, 147.46, 75, 22.24],
+    tabela: [8.5, 151.5, 104.89, 53], coordenadas: [118.5, 176.83, 87.57, 27.67], autoria: [218, 194, 37.79, 8],
+    legenda: null,
+  });
+  assert.deepEqual(lateral.quadros.legenda, [215, 171.7, 75, 15]);
+  assert.deepEqual(inferior.quadros.legenda, [118.5, 153.5, 87.57, 15]);
+  for (const layout of [lateral, inferior]) {
+    assert.deepEqual(layout.mapa, padrao.mapa);
+    for (const nome of ["dados", "norte", "escala", "tabela", "coordenadas", "autoria"]) {
+      assert.deepEqual(layout.quadros[nome], padrao.quadros[nome], `${layout.nome}/${nome}`);
+    }
+  }
+});
+
 test("miniaturas das molduras usam as medidas do PDF (molduras.py)", () => {
   const pdf = JSON.parse(readFileSync(new URL("../../worker/tests/fixtures/molduras.json", import.meta.url), "utf-8"));
-  const novas = Object.fromEntries(LAYOUTS.slice(3).map(({ valor, pagina, mapa, moderna, quadros }) => [valor, { pagina, mapa, moderna, ...quadros }]));
+  const novas = Object.fromEntries(LAYOUTS.slice(3).map(({ valor, pagina, mapa, moderna, quadros, encarte = null }) =>
+    [valor, { pagina, mapa, moderna, ...quadros, encarte }]));
   assert.deepEqual(novas, pdf);
 });
 
@@ -372,18 +400,31 @@ test("layoutDe, formatoTexto e legendaTexto", () => {
 
 import { paginaEsquema, QUADRO_TITULOS } from "../../worker/web/js/prancha.js";
 
+test("paginaEsquema: Mapa alto reserva o rodapé em três colunas e mostra o encarte regional", () => {
+  const e = paginaEsquema(layoutDe("retrato"));
+  assert.deepEqual(e.quadros.map(({ nome }) => nome), ["imovel", "legenda", "encarte"]);
+  assert.equal(e.quadros.find(({ nome }) => nome === "imovel").titulo, "Dados do imóvel");
+  assert.ok(e.quadros[1].caixa.left < e.quadros[0].caixa.left && e.quadros[0].caixa.left < e.quadros[2].caixa.left);
+  assert.deepEqual(e.quadros.find(({ nome }) => nome === "encarte").caixa,
+    { left: 66.67, top: 69.4, width: 29.52, height: 29.48 });
+});
+
+test("o marcador de autoria cabe no quadro curto da prévia", () => {
+  assert.equal(QUADRO_TITULOS.autoria, "GL");
+});
+
 test("paginaEsquema: Mapa alto em pé, caixas em % do corpo (y de 24 mm até a margem de 5 mm)", () => {
   const e = paginaEsquema(layoutDe("retrato"));
-  // Corpo de 210 × 268 mm; mapa [8, 25, 194, 170].
+  // Corpo de 210 × 268 mm; mapa [8, 25, 194, 178].
   assert.equal(e.proporcao, 210 / 268);
-  assert.equal(e.fracaoMapa, 170 / 268);
-  assert.deepEqual(e.mapa, { left: 3.81, top: 0.37, width: 92.38, height: 63.43 });
-  assert.deepEqual(e.quadros.map((q) => q.nome), ["imovel", "tecnico", "legenda", "orientacao", "tabela"]);
-  assert.equal(e.quadros.find((q) => q.nome === "tabela").titulo, "Tabela de vértices");
+  assert.equal(e.fracaoMapa, 178 / 268);
+  assert.deepEqual(e.mapa, { left: 3.81, top: 0.37, width: 92.38, height: 66.42 });
+  assert.deepEqual(e.quadros.map((q) => q.nome), ["imovel", "legenda", "encarte"]);
+  assert.equal(e.quadros.find((q) => q.nome === "encarte").titulo, "Localização regional");
   assert.equal(e.moderna, false);
 });
 
-test("paginaEsquema: Mapa aberto sem quadro de tabela; Moderno com faixa; originais soltos", () => {
+test("paginaEsquema: Compacto sem quadro de tabela; Moderno com faixa; originais soltos", () => {
   assert.equal(paginaEsquema(layoutDe("aberto")).quadros.some((q) => q.nome === "tabela"), false);
   assert.equal(paginaEsquema(layoutDe("moderno")).moderna, true);
   assert.equal(paginaEsquema(layoutDe("nenhuma")).solto, true);
@@ -391,7 +432,7 @@ test("paginaEsquema: Mapa aberto sem quadro de tabela; Moderno com faixa; origin
   assert.equal(paginaEsquema(layoutDe("lateral")).quadros.some((q) => q.nome === "legenda"), true);
 });
 
-test("paginaEsquema: em todos os modelos, tudo cabe no corpo e nada se sobrepõe ao mapa", () => {
+test("paginaEsquema: tudo cabe no corpo; só no Compacto os módulos se sobrepõem ao mapa", () => {
   const sobrepoe = (a, b) => a.left < b.left + b.width - 0.01 && b.left < a.left + a.width - 0.01 &&
     a.top < b.top + b.height - 0.01 && b.top < a.top + a.height - 0.01;
   for (const layout of LAYOUTS) {
@@ -400,7 +441,7 @@ test("paginaEsquema: em todos os modelos, tudo cabe no corpo e nada se sobrepõe
       assert.ok(caixa.left >= 0 && caixa.top >= 0, `${layout.valor}/${nome}`);
       assert.ok(caixa.left + caixa.width <= 100.01 && caixa.top + caixa.height <= 100.01, `${layout.valor}/${nome}`);
       assert.ok(titulo, `${layout.valor}/${nome}`);
-      if (nome !== "mapa") assert.equal(sobrepoe(caixa, e.mapa), false, `${layout.valor}/${nome}`);
+      if (nome !== "mapa") assert.equal(sobrepoe(caixa, e.mapa), layout.valor === "aberto", `${layout.valor}/${nome}`);
     }
   }
   assert.ok(Object.isFrozen(QUADRO_TITULOS));

@@ -20,7 +20,7 @@ from geolume_worker.layout import export_map_pdf, montar_mapa
 from geolume_worker.prancha import Prancha, normalizar_logo
 from geolume_worker.processing import process
 
-TITULO = "GeoLume — Mapa de Localização"
+TITULO = "GEOLUME — MAPA DE LOCALIZAÇÃO"
 PAGINA = (297, 210)
 LOGO_X = (237, 287)
 TOPO_DO_MAPA = 25
@@ -91,7 +91,7 @@ def test_projeto_vazio_mantem_o_titulo_atual(qgis_app, summary):
 def test_titulo_com_nome_do_projeto(qgis_app, summary, tmp_path):
     pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=Prancha(projeto="Loteamento Sol"))
     texto = _texto(pdf)
-    assert "Loteamento Sol — Mapa de Localização" in texto
+    assert "LOTEAMENTO SOL — MAPA DE LOCALIZAÇÃO" in texto
     assert TITULO not in texto
 
 
@@ -104,10 +104,10 @@ def test_textos_da_prancha_sao_literais(qgis_app, summary, tmp_path):
     prancha = Prancha(projeto="[% env('PATH') %]", responsavel="[% 1+1 %]")
     _, layout = montar_mapa(summary, prancha=prancha)
     rotulos = _rotulos(layout)
-    assert "[% env('PATH') %] — Mapa de Localização" in rotulos
+    assert "[% ENV('PATH') %] — MAPA DE LOCALIZAÇÃO" in rotulos
     assert "Responsável técnico: [% 1+1 %]" in rotulos
     texto = _junto(_texto(export_map_pdf(summary, tmp_path / "m.pdf", prancha=prancha)))
-    assert "[%env('PATH')%]—MapadeLocalização" in texto
+    assert "[%ENV('PATH')%]—MAPADELOCALIZAÇÃO" in texto
     assert "Responsáveltécnico:[%1+1%]" in texto
     assert "/usr/" not in texto
 
@@ -118,13 +118,19 @@ def test_textos_de_100_caracteres_cabem_no_cabecalho(qgis_app, summary, tmp_path
     prancha = Prancha(projeto=valor, responsavel=valor)
     _, layout = montar_mapa(summary, prancha=prancha, logo=_logo(tmp_path))
     rotulos = _rotulos(layout)
-    for texto in (f"{valor} — Mapa de Localização", f"Responsável técnico: {valor}"):
+    for texto in (f"{valor} — MAPA DE LOCALIZAÇÃO".upper(), f"Responsável técnico: {valor}"):
         x0, y0, x1, y1 = _caixa(rotulos[texto])
         assert x0 >= 10 and x1 <= LOGO_X[0], (texto, x1)  # não invade a logo
         assert y1 <= TOPO_DO_MAPA, (texto, y1)  # não invade o mapa
     # Nada cortado: o PDF tem o texto inteiro.
     pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=prancha)
-    assert _junto(_texto(pdf)).count(_junto(valor)) == 2
+    texto_pdf = _junto(_texto(pdf))
+    esperado = _junto(valor.upper())
+    if valor == valor.upper():
+        assert texto_pdf.count(esperado) == 2
+    else:
+        assert texto_pdf.count(esperado) == 1
+        assert texto_pdf.count(_junto(valor)) == 1
 
 
 # ---- Cores ---------------------------------------------------------------------

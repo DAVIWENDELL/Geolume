@@ -36,6 +36,35 @@ def test_erros_de_entrada(qgis_app, fixtures_dir, arquivo, codigo):
     assert exc.value.codigo == codigo
 
 
+def _circulo(n: int) -> dict:
+    """FeatureCollection com 1 polígono de n vértices (mais o de fechamento), perto de Brasília."""
+    anel = [
+        [-47.9 + 0.01 * math.cos(2 * math.pi * i / n), -15.8 + 0.01 * math.sin(2 * math.pi * i / n)]
+        for i in range(n)
+    ]
+    anel.append(anel[0])
+    return {
+        "type": "FeatureCollection",
+        "features": [{"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [anel]}}],
+    }
+
+
+def test_arquivo_com_exatamente_o_tamanho_maximo_e_aceito(qgis_app, tmp_path):
+    """O limite é "maior que 10 MB": um GeoJSON válido de exatamente MAX_BYTES passa."""
+    conteudo = json.dumps(_circulo(4)).encode("utf-8")
+    arquivo = tmp_path / "no_limite.geojson"
+    arquivo.write_bytes(conteudo + b" " * (MAX_BYTES - len(conteudo)))  # espaço final é JSON válido
+    assert arquivo.stat().st_size == MAX_BYTES
+    assert len(load_input(arquivo).geometry.asPolygon()[0]) - 1 == 4
+
+
+def test_poligono_com_exatamente_o_maximo_de_vertices_e_aceito(qgis_app, tmp_path):
+    """O limite é "excede 5 000 vértices": exatamente MAX_VERTICES passa (o de fechamento não conta)."""
+    arquivo = tmp_path / "no_limite.geojson"
+    arquivo.write_text(json.dumps(_circulo(MAX_VERTICES)), encoding="utf-8")
+    assert len(load_input(arquivo).geometry.asPolygon()[0]) - 1 == MAX_VERTICES
+
+
 def test_arquivo_muito_grande(qgis_app, tmp_path):
     grande = tmp_path / "grande.geojson"
     grande.write_bytes(b" " * (MAX_BYTES + 1))
@@ -45,18 +74,8 @@ def test_arquivo_muito_grande(qgis_app, tmp_path):
 
 
 def test_excesso_de_vertices(qgis_app, tmp_path):
-    n = MAX_VERTICES + 1
-    anel = [
-        [-47.9 + 0.01 * math.cos(2 * math.pi * i / n), -15.8 + 0.01 * math.sin(2 * math.pi * i / n)]
-        for i in range(n)
-    ]
-    anel.append(anel[0])
-    dados = {
-        "type": "FeatureCollection",
-        "features": [{"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [anel]}}],
-    }
     arquivo = tmp_path / "muitos.geojson"
-    arquivo.write_text(json.dumps(dados), encoding="utf-8")
+    arquivo.write_text(json.dumps(_circulo(MAX_VERTICES + 1)), encoding="utf-8")
     with pytest.raises(InvalidInputError) as exc:
         load_input(arquivo)
     assert exc.value.codigo == "excesso_de_vertices"

@@ -1,4 +1,4 @@
-"""Molduras novas do mapa.pdf: página, quadros sem sobreposição, conteúdo dentro do quadro e textos."""
+"""Molduras novas do mapa.pdf: margens, quadros informativos sem colisão entre si, conteúdo e textos."""
 
 import io
 import itertools
@@ -11,7 +11,7 @@ import pytest
 from geolume_worker.molduras import MOLDURAS
 
 FIXTURE = Path(__file__).parent / "fixtures" / "molduras.json"
-QUADROS = ("mapa", "imovel", "tecnico", "legenda", "orientacao", "tabela")
+QUADROS = ("mapa", "imovel", "tecnico", "legenda", "orientacao", "tabela", "encarte")
 
 
 def test_fixture_compartilhada_com_o_navegador():
@@ -25,10 +25,77 @@ def test_quadros_na_margem_e_sem_sobreposicao(nome):
     for x, y, w, h in caixas:
         assert x >= 5 and y >= 24 and x + w <= moldura.pagina[0] - 5 and y + h <= moldura.pagina[1] - 5
     for a, b in itertools.combinations(caixas, 2):
+        if nome == "aberto" and (a == moldura.mapa or b == moldura.mapa):
+            continue  # Compacto sobrepõe módulos informativos ao mapa de propósito
         assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
 
 
+def test_quadros_encarte_fica_na_coluna_direita_sem_cobrir_o_mapa():
+    moldura = MOLDURAS["quadros"]
+    assert moldura.encarte is not None
+    assert moldura.encarte[0] >= moldura.mapa[0] + moldura.mapa[2]
+    assert moldura.encarte[0] + moldura.encarte[2] <= moldura.pagina[0] - 5
+    assert moldura.tabela is not None
+    assert moldura.tabela[1] >= moldura.mapa[1] + moldura.mapa[3]
+
+
+def test_mapa_alto_tem_mapa_superior_e_rodape_em_tres_colunas():
+    moldura = MOLDURAS["retrato"]
+    assert moldura.mapa[1] + moldura.mapa[3] <= 207
+    assert moldura.mapa[3] >= 175
+    caixas = tuple(c for c in (
+        moldura.imovel, moldura.tecnico, moldura.legenda, moldura.orientacao, moldura.tabela, moldura.encarte
+    ) if c)
+    colunas = sorted({round(x, 1): w for x, y, w, h in caixas if x >= 5 and y >= 208}.items())
+    assert len(colunas) == 3
+    larguras = [w for _, w in colunas]
+    assert max(larguras) - min(larguras) <= 1
+    assert moldura.tabela is None
+    assert moldura.tecnico is None and moldura.orientacao is None
+    assert moldura.legenda is not None and moldura.imovel is not None and moldura.encarte is not None
+    assert moldura.legenda[0] < moldura.imovel[0] < moldura.encarte[0]
+
+
+def test_compacto_reserva_quase_toda_a_prancha_e_sobrepoe_modulos():
+    moldura = MOLDURAS["aberto"]
+    x, y, largura, altura = moldura.mapa
+
+    assert y + altura == moldura.pagina[1] - 8
+    for nome in ("imovel", "tecnico", "legenda", "orientacao"):
+        caixa = getattr(moldura, nome)
+        assert caixa is not None
+        cx, cy, cw, ch = caixa
+        assert max(x, cx) < min(x + largura, cx + cw)
+        assert max(y, cy) < min(y + altura, cy + ch)
+
+
 CASOS = list(itertools.product(MOLDURAS, (False, True), (6, 30)))
+
+
+@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", *MOLDURAS))
+def test_titulo_centralizado_em_faixa_em_todos_os_modelos(qgis_app, tmp_path, nome):
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemShape
+    from qgis.PyQt.QtCore import Qt
+
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6)))
+    proyecto, layout = montar_mapa(summary, prancha=Prancha(projeto="mapa de localização", legenda=nome))
+    titulos = [i for i in layout.items() if isinstance(i, QgsLayoutItemLabel) and i.id() == "Título da prancha"]
+    faixas = [i for i in layout.items() if isinstance(i, QgsLayoutItemLabel) and i.id() == "Faixa do título"]
+
+    assert len(titulos) == 1
+    assert len(faixas) == 1
+    titulo = titulos[0]
+    assert titulo.currentText() == "MAPA DE LOCALIZAÇÃO"
+    assert titulo.hAlign() == Qt.AlignHCenter
+    assert titulo.textFormat().font().bold()
+    largura_pagina = layout.pageCollection().page(0).sizeWithUnits().width()
+    assert abs(titulo.positionWithUnits().x() + titulo.sizeWithUnits().width() / 2 - largura_pagina / 2) < 0.1
 
 
 @pytest.mark.parametrize("nome, cheio, n", CASOS)
@@ -76,12 +143,213 @@ def test_pdf_da_moldura(qgis_app, tmp_path, nome, cheio, n):
     assert pdf_verif.paginas(pdf) == 1
     assert pdf_verif.sobrepostas(pdf) == []
     texto = " ".join(pdf_verif.texto(pdf).split())
-    for esperado in ("Dados do imóvel", "Dados técnicos", "Legenda", "Limite do imóvel", "Escala 1:", "Mapa de Localização",
-                     f"Vértices: {n}", f"{summary.area_ha:.4f} ha"):
+    for esperado in ("Dados do imóvel", "Dados técnicos", "Legenda", "Limite do imóvel", "Escala 1:",
+                     f"Vértices: {n}", f"{summary.area_ha:.4f} ha", "MAPA DE LOCALIZAÇÃO"):
         assert esperado in texto, esperado
     assert ("Tabela de vértices" in texto) == (moldura.tabela is not None)
     if moldura.tabela and n == 30:
         assert "de 30 vértices. Demais" in texto
+
+
+@pytest.mark.parametrize("nome", MOLDURAS)
+def test_rosa_dos_ventos_presente_nas_molduras(qgis_app, tmp_path, nome):
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
+
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import ROSA_DOS_VENTOS, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6)))
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda=nome))  # noqa: F841
+
+    rosas = [item for item in layout.items() if isinstance(item, QgsLayoutItemPicture)
+             and item.picturePath() == str(ROSA_DOS_VENTOS)]
+    assert len(rosas) == 1
+    rotulos = {item.currentText() for item in layout.items() if isinstance(item, QgsLayoutItemLabel)}
+    assert {"N", "S", "L", "O"} <= rotulos
+
+
+def test_encarte_retrato_atribui_fonte_ibge_e_declara_localizacao_indicativa(qgis_app, tmp_path):
+    import pdf_verif
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import export_map_pdf, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6, {"uf": "DF"})))
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda="retrato"))
+    from qgis.core import QgsLayoutItemMap
+
+    mapas = [item for item in layout.items() if isinstance(item, QgsLayoutItemMap)]
+    assert len(mapas) == 2
+    assert projeto.mapLayersByName("Unidades da Federação — IBGE 2025")[0].featureCount() == 27
+    assert projeto.mapLayersByName("UF indicada — IBGE 2025")[0].featureCount() == 1
+    pdf = export_map_pdf(summary, tmp_path / "retrato.pdf", prancha=Prancha(legenda="retrato"))
+    texto = " ".join(pdf_verif.texto(pdf).split())
+
+    assert "IBGE — Malha Municipal Digital 2025" in texto
+    assert "CC BY 4.0" in texto
+    assert "Localização indicativa — não representa limite cadastral" in texto
+
+
+def test_fonte_e_autoria_no_mapa_alto(qgis_app, tmp_path):
+    """Retrato do guia: fonte e autoria ficam no quadro central combinado com os metadados e a escala."""
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
+
+    import pdf_verif
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import TEXTO_AUTORIA, export_map_pdf, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 30)))
+    prancha = Prancha(legenda="retrato")
+    projeto, layout = montar_mapa(summary, prancha=prancha)  # noqa: F841
+    moldura_central = MOLDURAS["retrato"].imovel
+    assert moldura_central is not None
+    x, y, largura, altura = moldura_central
+
+    def dentro(item):
+        pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+        return (x <= pos.x() and y <= pos.y()
+                and pos.x() + tam.width() <= x + largura and pos.y() + tam.height() <= y + altura)
+
+    rotulos = {i.currentText(): i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)}
+    fonte = rotulos.get("Fonte: GeoJSON fornecido pelo usuário")
+    autoria = rotulos.get(TEXTO_AUTORIA)
+    marcas = [i for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() == "Marca GeoLume"]
+    assert fonte is not None and dentro(fonte)
+    assert autoria is not None and dentro(autoria)
+    assert len(marcas) == 1 and dentro(marcas[0])
+
+    pdf = export_map_pdf(summary, tmp_path / "retrato.pdf", prancha=prancha)
+    assert pdf_verif.paginas(pdf) == 1
+    assert pdf_verif.sobrepostas(pdf) == []
+    texto = " ".join(pdf_verif.texto(pdf).split())
+    assert "Fonte: GeoJSON fornecido pelo usuário" in texto
+    assert TEXTO_AUTORIA in texto
+
+
+def test_retrato_matricula_e_tipo_inteiros_e_norte_escala_no_quadro_da_legenda(qgis_app, tmp_path, fixtures_dir):
+    """Mapa alto: matrícula e tipo em linhas próprias, sem corte; norte e escala vão para a coluna da legenda,
+    liberando altura no quadro central (DESIGN.md: rodapé imóvel/técnico, legenda/norte-escala e encarte)."""
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture, QgsLayoutItemScaleBar
+
+    import pdf_verif
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import export_map_pdf, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
+    prancha = Prancha(legenda="retrato")
+    projeto, layout = montar_mapa(summary, prancha=prancha)  # noqa: F841
+    moldura = MOLDURAS["retrato"]
+
+    def dentro(item, caixa):
+        x, y, largura, altura = caixa
+        pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+        return (x <= pos.x() and y <= pos.y()
+                and pos.x() + tam.width() <= x + largura and pos.y() + tam.height() <= y + altura)
+
+    rotulos = {i.currentText(): i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)}
+    for texto in ("Matrícula: EXEMPLO-0001", "Tipo: Gleba rural", "Município/UF: Brasília/DF"):
+        assert texto in rotulos and dentro(rotulos[texto], moldura.imovel), texto
+    centrais = [t for t, i in rotulos.items() if dentro(i, moldura.imovel)]
+    assert not [t for t in centrais if t.endswith("…")], centrais
+
+    assert dentro(rotulos["Norte e escala"], moldura.legenda)
+    [escala] = [i for i in layout.items() if isinstance(i, QgsLayoutItemScaleBar)]
+    assert dentro(escala, moldura.legenda)
+    rosas = [i for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() != "Marca GeoLume"]
+    assert rosas and all(dentro(r, moldura.legenda) for r in rosas)
+
+    pdf = export_map_pdf(summary, tmp_path / "retrato.pdf", prancha=prancha)
+    assert pdf_verif.paginas(pdf) == 1
+    assert pdf_verif.sobrepostas(pdf) == []
+    texto = " ".join(pdf_verif.texto(pdf).split())
+    assert "Matrícula: EXEMPLO-0001" in texto and "Tipo: Gleba rural" in texto
+
+
+def _rotulos_do_quadro_central_retrato(summary):
+    from qgis.core import QgsLayoutItemLabel
+
+    from geolume_worker.layout import montar_mapa
+    from geolume_worker.prancha import Prancha
+
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda="retrato"))  # noqa: F841
+    x, y, largura, altura = MOLDURAS["retrato"].imovel
+    rotulos = []
+    for item in layout.items():
+        if isinstance(item, QgsLayoutItemLabel):
+            pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+            if x <= pos.x() < x + largura and y <= pos.y() < y + altura:
+                assert pos.x() + tam.width() <= x + largura and pos.y() + tam.height() <= y + altura, item.currentText()
+                rotulos.append((pos.y(), pos.y() + tam.height(), item.currentText()))
+    return sorted(rotulos)
+
+
+def test_retrato_nome_longo_quebra_em_linhas_sem_reticencias(qgis_app, tmp_path, fixtures_dir):
+    """Mapa alto: nome longo do imóvel quebra em linhas dentro do quadro central, sem cortar nem sobrepor."""
+    import pdf_verif
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import export_map_pdf
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(fixtures_dir / "imovel_alongado.geojson"))
+    assert summary.properties["nome_imovel"] == "Faixa Fictícia do Córrego Comprido"
+    rotulos = _rotulos_do_quadro_central_retrato(summary)
+    textos = [t for _, _, t in rotulos]
+    assert not [t for t in textos if "…" in t], textos
+    inicio = next(i for i, t in enumerate(textos) if t.startswith("Imóvel: "))
+    fim = textos.index("Proprietário: Proprietário fictício")
+    assert fim - inicio >= 2  # o nome ocupou mais de uma linha
+    assert " ".join(textos[inicio:fim]) == "Imóvel: Faixa Fictícia do Córrego Comprido"
+    for (_, base, _), (topo, _, _) in itertools.pairwise(rotulos):
+        assert base <= topo + 0.3  # cada linha começa abaixo da anterior (rótulos de 3,75 mm com passo de 4 mm)
+    for texto in ("Matrícula: FICT-0002", "Tipo: Faixa de servidão", "Fonte: GeoJSON fornecido pelo usuário"):
+        assert texto in textos
+
+    pdf = export_map_pdf(summary, tmp_path / "retrato.pdf", prancha=Prancha(legenda="retrato"))
+    assert pdf_verif.paginas(pdf) == 1
+    assert pdf_verif.sobrepostas(pdf) == []
+
+
+def test_retrato_nome_exagerado_para_em_tres_linhas_dentro_do_quadro(qgis_app, tmp_path):
+    """Sem limite de tamanho no GeoJSON: o nome para em 3 linhas, a última com reticências, sem sair do quadro."""
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.processing import process
+
+    caminho = poligonos.gerar(tmp_path / "p.geojson", 6)
+    dados = json.loads(caminho.read_text(encoding="utf-8"))
+    dados["features"][0]["properties"]["nome_imovel"] = " ".join(["Fazenda Fictícia Muito Comprida"] * 8)
+    caminho.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
+    textos = [t for _, _, t in _rotulos_do_quadro_central_retrato(process(load_input(caminho)))]
+    inicio = next(i for i, t in enumerate(textos) if t.startswith("Imóvel: "))
+    fim = next(i for i, t in enumerate(textos) if t.startswith("Proprietário: "))
+    assert fim - inicio == 3
+    assert textos[fim - 1].endswith("…")
+
+
+def test_retrato_nome_curto_continua_em_uma_linha(qgis_app, tmp_path, fixtures_dir):
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.processing import process
+
+    summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
+    rotulos = _rotulos_do_quadro_central_retrato(summary)
+    posicoes = {t: round(topo, 2) for topo, _, t in rotulos}
+    # Mesmas posições de antes da quebra de linhas.
+    assert posicoes["Imóvel: Sítio Boa Vista"] == 217.5
+    assert posicoes["Proprietário: Proprietário de exemplo"] == 221.5
+    assert posicoes["Tipo: Gleba rural"] == 233.5
+    assert posicoes["Dados técnicos"] == 238.5
+    assert posicoes["Fonte: GeoJSON fornecido pelo usuário"] == 259.5
 
 
 def test_escala_numerica_e_a_do_mapa(qgis_app, tmp_path):
@@ -95,7 +363,110 @@ def test_escala_numerica_e_a_do_mapa(qgis_app, tmp_path):
 
     summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 6)))
     projeto, layout = montar_mapa(summary, prancha=Prancha(legenda="retrato"))  # noqa: F841
-    [mapa] = [i for i in layout.items() if isinstance(i, QgsLayoutItemMap)]
+    mapas = [i for i in layout.items() if isinstance(i, QgsLayoutItemMap)]
+    mapa = next(i for i in mapas if i.sizeWithUnits().width() > 100)
     [rotulo] = [i.currentText() for i in layout.items() if isinstance(i, QgsLayoutItemLabel) and i.currentText().startswith("Escala 1:")]
     medida = mapa.extent().width() / (mapa.sizeWithUnits().width() / 1000)  # metros no terreno por metro no papel
     assert int(rotulo[9:].replace(".", "")) == pytest.approx(medida, rel=0.002)
+
+
+@pytest.mark.parametrize(("legenda", "n", "exibidos_esperados"), [
+    ("quadros", 6, 6), ("quadros", 30, 6),
+    ("moderno", 7, 7), ("moderno", 8, 5), ("moderno", 30, 5),
+])
+def test_fonte_e_autoria_no_rodape_da_tabela(qgis_app, tmp_path, legenda, n, exibidos_esperados):
+    """Quadros à direita e Moderno: o quadro técnico (28 mm) não comporta fonte e autoria; elas ficam no rodapé do
+    quadro "Tabela de vértices", abaixo da tabela e do aviso. Inteira até 6 vértices (Quadros) ou 7 (Moderno); acima
+    disso, a prancha mostra 6 ou 5 linhas e diz quantas, e a lista completa fica no memorial."""
+    import re
+
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
+
+    import pdf_verif
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import TEXTO_AUTORIA, TEXTO_FONTE_MOLDURA, export_map_pdf, montar_mapa
+    from geolume_worker.memorial import export_memorial_pdf
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", n)))
+    prancha = Prancha(legenda=legenda)
+    projeto, layout = montar_mapa(summary, prancha=prancha)  # noqa: F841
+    x, y, largura, altura = MOLDURAS[legenda].tabela
+
+    def caixa(item):
+        pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+        return pos.x(), pos.y(), pos.x() + tam.width(), pos.y() + tam.height()
+
+    def dentro(item):
+        x0, y0, x1, y1 = caixa(item)
+        return x <= x0 and y <= y0 and x1 <= x + largura and y1 <= y + altura
+
+    rotulos = [i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)]
+    fonte = [r for r in rotulos if r.currentText() == TEXTO_FONTE_MOLDURA]
+    autoria = [r for r in rotulos if r.currentText() == TEXTO_AUTORIA]
+    marcas = [i for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() == "Marca GeoLume"]
+    assert len(fonte) == 1 and dentro(fonte[0]), [caixa(f) for f in fonte]
+    assert len(autoria) == 1 and dentro(autoria[0])
+    assert len(marcas) == 1 and dentro(marcas[0])
+    # Tabela e aviso ficam acima da fonte; a fonte, acima da marca.
+    # "Vértices: n" é do quadro técnico; a tabela começa com "Vértice " ou "Exibidos".
+    tabela = [r for r in rotulos if r.currentText().startswith(("Vértice ", "Exibidos"))]
+    assert tabela and all(dentro(r) for r in tabela)
+    assert max(caixa(r)[3] for r in tabela) <= caixa(fonte[0])[1]
+    assert caixa(fonte[0])[3] <= min(caixa(marcas[0])[1], caixa(autoria[0])[1])
+
+    pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=prancha)
+    assert pdf_verif.paginas(pdf) == 1
+    assert pdf_verif.sobrepostas(pdf) == []
+    assert pdf_verif.fora_da_margem(pdf, 5 * 72 / 25.4) == []
+    texto = " ".join(pdf_verif.texto(pdf).split())
+    assert TEXTO_FONTE_MOLDURA in texto and TEXTO_AUTORIA in texto
+    exibidos = [v.id for v in summary.vertices if re.search(rf"(^| ){v.id} ", texto)]
+    aviso = re.search(r"Exibidos (\d+) de (\d+) vértices\. Demais vértices no memorial descritivo\.", texto)
+    if exibidos_esperados == n:
+        assert aviso is None and len(exibidos) == n
+    else:
+        assert aviso is not None, exibidos
+        assert (int(aviso.group(1)), int(aviso.group(2))) == (exibidos_esperados, n), aviso.group(0)
+        assert exibidos == [v.id for v in summary.vertices[:exibidos_esperados]], exibidos
+
+    memorial = " ".join(pdf_verif.texto(export_memorial_pdf(summary, tmp_path / "memorial.pdf")).split())
+    assert all(re.search(rf"(^| ){v.id} ", memorial) for v in summary.vertices)  # lista completa no memorial
+
+
+# Fonte e autoria: Mapa alto no painel central; Quadros à direita e Moderno no rodapé da tabela.
+_FONTE_AUTORIA_ESPERADA = {"retrato": "imovel", "quadros": "tabela", "largo": None, "moderno": "tabela", "aberto": None}
+
+
+@pytest.mark.parametrize("nome", MOLDURAS)
+def test_escopo_de_fonte_e_autoria_por_moldura(qgis_app, tmp_path, nome):
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
+
+    import poligonos
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import TEXTO_AUTORIA, TEXTO_FONTE_MOLDURA, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    assert set(_FONTE_AUTORIA_ESPERADA) == set(MOLDURAS)
+    summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 30)))
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda=nome))  # noqa: F841
+    moldura = MOLDURAS[nome]
+
+    def quadro_de(item):
+        pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+        for q in ("imovel", "tecnico", "tabela"):
+            caixa = getattr(moldura, q)
+            if caixa and caixa[0] <= pos.x() and caixa[1] <= pos.y() and pos.x() + tam.width() <= caixa[0] + caixa[2] \
+                    and pos.y() + tam.height() <= caixa[1] + caixa[3]:
+                return q
+        return "fora dos quadros"
+
+    rotulos = [i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)]
+    fonte = [quadro_de(r) for r in rotulos if r.currentText() == TEXTO_FONTE_MOLDURA]
+    autoria = [quadro_de(r) for r in rotulos if r.currentText() == TEXTO_AUTORIA]
+    marca = [quadro_de(i) for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() == "Marca GeoLume"]
+    esperado = _FONTE_AUTORIA_ESPERADA[nome]
+    assert (fonte, autoria, marca) == (([esperado],) * 3 if esperado else ([], [], []))
