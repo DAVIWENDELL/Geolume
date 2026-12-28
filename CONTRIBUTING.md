@@ -9,21 +9,15 @@ Obrigado pelo interesse em contribuir.
 3. Preserve fixtures, jobs e resultados existentes.
 4. Não altere contratos de API, formatos de PDF ou autenticação sem atualizar os testes e a documentação correspondente.
 
-## Branches
+## Branches e preservação do trabalho
 
-O repositório tem só duas branches de trabalho:
+Estas regras seguem o `AGENTS.md`; se houver diferença, vale o `AGENTS.md`.
 
-- `feat/frontend-integracao-mvp`: front-end e integração do MVP (Miller e João). **Toda mudança de front-end vai direto nela.**
-- `feat/backend-layout-profissional`: back-end (Davi). Não mexa nela sem combinar.
-
-Não crie branches novas (`fix/…`, `feat/…`, `front-end`) para as mudanças. Antes de começar, atualize a branch com `git pull` para não gerar conflito com o trabalho do outro.
-
-```powershell
-git checkout feat/frontend-integracao-mvp
-git pull
-# ... mudanças, testes ...
-git push
-```
+- Trabalhe somente na branch `main`. Não crie nem troque de branch, worktree ou PR.
+- Preserve todas as alterações locais, rastreadas e não rastreadas. Não use reset, stash, limpeza ou remoção de arquivos para resolver conflitos sem autorização.
+- Não faça stage, commit, push, deploy ou publicação sem autorização explícita do responsável pelo projeto para aquela ação.
+- Não altere arquivos do frontend nem interfira no trabalho da equipe de frontend sem coordenação e autorização explícitas.
+- Não execute `git pull` ou comandos que possam sobrescrever ou misturar trabalho remoto sem autorização explícita.
 
 ## Ambiente local
 
@@ -51,7 +45,7 @@ npm run test:unit
 npm run test:e2e
 ```
 
-## Pull requests
+## Ao apresentar uma mudança
 
 - Explique o problema e a solução;
 - Liste os testes executados;
