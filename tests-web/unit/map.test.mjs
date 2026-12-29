@@ -525,20 +525,28 @@ test("centralizar leva ao meio da geometria sem enquadrar de novo", () => {
   assert.equal(mapa().fits.length, 1);
 });
 
-test("setReserva: enquadra na área livre acima dos quadros e volta ao normal sem reserva", () => {
+test("setReserva: enquadra e centraliza na área livre dos quadros e volta ao normal sem reserva", () => {
   const { view, mapa, container } = comZoom();
   container.clientHeight = 500;
-  view.setReserva(0.2); // antes de existir mapa: só guarda
+  container.clientWidth = 800;
+  const margens = { cima: 0, direita: 0.25, baixo: 0.2, esquerda: 0 };
+  view.setReserva(margens); // antes de existir mapa: só guarda
   view.show(GEOMETRY, BOUNDS);
-  assert.deepEqual(mapa().fits.at(-1).opts.paddingBottomRight, [24, 124]);
+  assert.deepEqual(mapa().fits.at(-1).opts.paddingBottomRight, [224, 124]);
   assert.deepEqual(mapa().fits.at(-1).opts.paddingTopLeft, [24, 24]);
-  view.setReserva(0.2); // mesma reserva não reenquadra
+  view.setReserva({ ...margens }); // mesma reserva não reenquadra
   assert.equal(mapa().fits.length, 1);
-  view.setReserva(0);
+  view.setReserva(null);
   assert.deepEqual(mapa().fits.at(-1).opts.padding, [24, 24]);
   view.zoomBy(1); // o usuário mexeu: trocar de modelo não tira a posição dele
-  view.setReserva(0.2);
+  view.setReserva(margens);
   assert.equal(mapa().fits.length, 2);
+});
+
+test("show enquadra sem animação: a troca de modelo logo depois não volta ao alvo antigo", () => {
+  const { view, mapa } = comZoom();
+  view.show(GEOMETRY, BOUNDS);
+  assert.equal(mapa().fits.at(-1).opts.animate, false);
 });
 
 test("mudança de tamanho reenquadra só enquanto ninguém mexeu no mapa", () => {

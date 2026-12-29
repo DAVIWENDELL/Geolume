@@ -25,10 +25,11 @@ POLIGONOS = {  # vértices em metros a partir de (LON0, LAT0)
     "diagonal_subindo": [(0, 0), (140, 140), (140 - _W, 140 + _W), (-_W, _W)],  # ponta de baixo à esquerda
     "faixa_larga": [(0, 0), (600, 0), (600, 40), (0, 40)],  # baixa: fica no meio do mapa
 }
-# Compacto: módulos sobre a parte de baixo do mapa; Quadros: nenhum quadro opaco sobre o mapa.
-CAIXAS_OPACAS = {"aberto": ("imovel", "tecnico", "legenda", "orientacao"), "quadros": ()}
-# Casos do Compacto parcialmente cobertos (medido em PDF real) e controles que já saem inteiros.
-COBERTOS = {("aberto", "quadrado"), ("aberto", "diagonal_descendo"), ("aberto", "diagonal_subindo")}
+# Compacto: módulos em três cantos do mapa; Mapa alto: norte num canto; Quadros: nada sobre o mapa.
+CAIXAS_OPACAS = {"aberto": ("encarte", "tecnico", "legenda"), "retrato": ("orientacao",), "quadros": ()}
+# Casos que, no mapa inteiro, ficariam sob uma caixa ou a menos de 2 mm dela; os demais são controles.
+COBERTOS = {("aberto", "quadrado"), ("aberto", "diagonal_descendo"), ("aberto", "diagonal_subindo"),
+            ("retrato", "quadrado"), ("retrato", "diagonal_subindo")}
 CASOS = [(legenda, nome) for legenda in CAIXAS_OPACAS for nome in POLIGONOS]
 
 
@@ -106,7 +107,7 @@ def test_contorno_inteiro_fora_das_caixas_opacas(qgis_app, tmp_path, legenda, no
 
 @pytest.mark.parametrize(("legenda", "nome"), [
     *[c for c in CASOS if c not in COBERTOS],
-    ("largo", "quadrado"), ("moderno", "quadrado"), ("retrato", "quadrado"),
+    ("largo", "quadrado"), ("moderno", "quadrado"),
 ])
 def test_escala_so_muda_quando_o_contorno_ficaria_coberto(qgis_app, tmp_path, legenda, nome):
     """Controles e molduras sem caixa sobre o mapa: a escala continua a do enquadramento no mapa inteiro."""

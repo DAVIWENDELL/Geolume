@@ -23,25 +23,30 @@ class Moldura:
     tabela: Caixa | None  # None: vértices só no memorial
     encarte: Caixa | None = None  # mapa regional indicativo, com fonte
     moderna: bool = False  # faixa colorida no título e quadros com fundo, sem contorno
+    # Modelo do guia de layout do cliente que esta moldura segue (margem de 10 mm). Nesses modelos: encarte (com o
+    # norte, se não houver orientacao), legenda (com os dados do imóvel ou a escala) e tecnico (metadados).
+    guia: int | None = None
 
 
 MOLDURAS = {
+    # Modelo 2 do guia: mapa com 70% da largura útil e três módulos empilhados à direita.
     "quadros": Moldura(
-        PAISAGEM, mapa=(8, 25, 205, 125), imovel=(217, 84, 72, 34), tecnico=(217, 121, 72, 27),
-        legenda=(217, 151, 72, 18), orientacao=(217, 172, 72, 30), tabela=(8, 153, 205, 49),
-        encarte=(217, 25, 72, 56),
+        PAISAGEM, mapa=(10, 27, 194, 173), imovel=None, tecnico=(207, 139, 80, 61),
+        legenda=(207, 86, 80, 50), orientacao=None, tabela=None, encarte=(207, 27, 80, 56), guia=2,
     ),
     "largo": Moldura(
         PAISAGEM, mapa=(8, 25, 281, 118), imovel=(8, 146, 58, 56), tecnico=(69, 146, 58, 33),
         legenda=(69, 182, 58, 20), orientacao=(130, 146, 48, 56), tabela=(181, 146, 108, 56),
     ),
+    # Modelo 4 do guia: mapa em ~92% da área útil e módulos opacos nos cantos.
     "aberto": Moldura(
-        PAISAGEM, mapa=(8, 25, 281, 177), imovel=(8, 167, 86, 35), tecnico=(97, 167, 68, 35),
-        legenda=(168, 167, 46, 35), orientacao=(217, 167, 72, 35), tabela=None,
+        PAISAGEM, mapa=(10, 27, 277, 173), imovel=None, tecnico=(16, 142, 84, 52),
+        legenda=(203, 159, 78, 35), orientacao=None, tabela=None, encarte=(203, 33, 78, 50), guia=4,
     ),
+    # Modelo 1 do guia: rodapé com 20% da altura útil em três colunas iguais; norte num canto do mapa.
     "retrato": Moldura(
-        RETRATO, mapa=(8, 25, 194, 178), imovel=(74, 210, 62, 79), tecnico=None,
-        legenda=(8, 210, 62, 79), orientacao=None, tabela=None, encarte=(140, 210, 62, 79),
+        RETRATO, mapa=(10, 27, 190, 202), imovel=None, tecnico=(74.5, 232, 61, 55),
+        legenda=(10, 232, 61, 55), orientacao=(16, 201, 22, 22), tabela=None, encarte=(139, 232, 61, 55), guia=1,
     ),
     "moderno": Moldura(
         PAISAGEM, mapa=(84, 28, 205, 174), imovel=(8, 28, 72, 40), tecnico=(8, 71, 72, 28),

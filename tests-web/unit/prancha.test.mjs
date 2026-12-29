@@ -354,11 +354,11 @@ test("espessuraTexto usa o milímetro do catálogo e, sem catálogo, só o pixel
   assert.equal(espessuraTexto("padrao", []), "3 px na tela");
 });
 
-test("Quadros à direita coloca o encarte na coluna lateral e a tabela abaixo do mapa", () => {
+test("Quadros à direita segue o Modelo 2 do guia: mapa na altura toda e três módulos na lateral", () => {
   const layout = layoutDe("quadros");
-  assert.deepEqual(layout.mapa, [8, 25, 205, 125]);
-  assert.deepEqual(layout.encarte, [217, 25, 72, 56]);
-  assert.deepEqual(layout.quadros.tabela, [8, 153, 205, 49]);
+  assert.deepEqual(layout.mapa, [10, 27, 194, 173]);
+  assert.deepEqual(paginaEsquema(layout).quadros.map((q) => q.titulo), ["Escala e metadados", "Legenda", "Encarte e norte"]);
+  assert.equal(layout.quadros.tabela, null);
 });
 
 test("prévia dos três modelos originais reproduz todos os quadros do PDF", () => {
@@ -381,8 +381,8 @@ test("prévia dos três modelos originais reproduz todos os quadros do PDF", () 
 
 test("miniaturas das molduras usam as medidas do PDF (molduras.py)", () => {
   const pdf = JSON.parse(readFileSync(new URL("../../worker/tests/fixtures/molduras.json", import.meta.url), "utf-8"));
-  const novas = Object.fromEntries(LAYOUTS.slice(3).map(({ valor, pagina, mapa, moderna, quadros, encarte = null }) =>
-    [valor, { pagina, mapa, moderna, ...quadros, encarte }]));
+  const novas = Object.fromEntries(LAYOUTS.slice(3).map(({ valor, pagina, mapa, moderna, quadros, encarte = null, guia = null }) =>
+    [valor, { pagina, mapa, moderna, ...quadros, encarte, guia }]));
   assert.deepEqual(novas, pdf);
 });
 
@@ -398,20 +398,24 @@ test("layoutDe, formatoTexto e legendaTexto", () => {
 
 // ---- Prévia esquemática da folha: as mesmas medidas das miniaturas, em % do corpo ----
 
-import { paginaEsquema, QUADRO_TITULOS, reservaInferior } from "../../worker/web/js/prancha.js";
+import { paginaEsquema, QUADRO_TITULOS, margensLivres } from "../../worker/web/js/prancha.js";
 
-test("paginaEsquema: Mapa alto reserva o rodapé em três colunas e mostra o encarte regional", () => {
+test("paginaEsquema: Mapa alto tem legenda, escala e metadados e encarte no rodapé, e o norte sobre o mapa", () => {
   const e = paginaEsquema(layoutDe("retrato"));
-  assert.deepEqual(e.quadros.map(({ nome }) => nome), ["imovel", "legenda", "encarte"]);
-  assert.equal(e.quadros.find(({ nome }) => nome === "imovel").titulo, "Dados do imóvel");
-  assert.ok(e.quadros[1].caixa.left < e.quadros[0].caixa.left && e.quadros[0].caixa.left < e.quadros[2].caixa.left);
-  assert.deepEqual(e.quadros.find(({ nome }) => nome === "encarte").caixa,
-    { left: 66.67, top: 69.4, width: 29.52, height: 29.48 });
+  const q = Object.fromEntries(e.quadros.map(({ nome, titulo, caixa }) => [nome, { titulo, ...caixa }]));
+  assert.deepEqual(Object.keys(q), ["tecnico", "legenda", "orientacao", "encarte"]);
+  assert.deepEqual([q.legenda.titulo, q.tecnico.titulo, q.encarte.titulo, q.orientacao.titulo],
+    ["Legenda", "Escala e metadados", "Encarte regional", "N"]);
+  assert.ok(q.legenda.left < q.tecnico.left && q.tecnico.left < q.encarte.left);
+  assert.equal(new Set([q.legenda, q.tecnico, q.encarte].map((c) => `${c.top}/${c.width}/${c.height}`)).size, 1);
+  assert.ok(q.orientacao.top + q.orientacao.height < e.mapa.top + e.mapa.height);
 });
 
-test("reservaInferior: fração do mapa sob os quadros, só no Compacto", () => {
-  assert.equal(reservaInferior(layoutDe("aberto")), 35 / 177);
-  for (const layout of LAYOUTS) if (layout.valor !== "aberto") assert.equal(reservaInferior(layout), 0, layout.valor);
+test("margensLivres: maior área do mapa sem quadros em cima; null quando nada fica sobre o mapa", () => {
+  // Compacto: à esquerda do encarte e acima dos metadados.
+  assert.deepEqual(margensLivres(layoutDe("aberto")), { cima: 0, direita: 84 / 277, baixo: 58 / 173, esquerda: 0 });
+  assert.deepEqual(margensLivres(layoutDe("retrato")), { cima: 0, direita: 0, baixo: 28 / 202, esquerda: 0 }); // acima do norte
+  for (const { valor, ...layout } of LAYOUTS) if (!["aberto", "retrato"].includes(valor)) assert.equal(margensLivres(layout), null, valor);
 });
 
 test("o marcador de autoria cabe no quadro curto da prévia", () => {
@@ -420,12 +424,10 @@ test("o marcador de autoria cabe no quadro curto da prévia", () => {
 
 test("paginaEsquema: Mapa alto em pé, caixas em % do corpo (y de 24 mm até a margem de 5 mm)", () => {
   const e = paginaEsquema(layoutDe("retrato"));
-  // Corpo de 210 × 268 mm; mapa [8, 25, 194, 178].
+  // Corpo de 210 × 268 mm; mapa [10, 27, 190, 202].
   assert.equal(e.proporcao, 210 / 268);
-  assert.equal(e.fracaoMapa, 178 / 268);
-  assert.deepEqual(e.mapa, { left: 3.81, top: 0.37, width: 92.38, height: 66.42 });
-  assert.deepEqual(e.quadros.map((q) => q.nome), ["imovel", "legenda", "encarte"]);
-  assert.equal(e.quadros.find((q) => q.nome === "encarte").titulo, "Localização regional");
+  assert.equal(e.fracaoMapa, 202 / 268);
+  assert.deepEqual(e.mapa, { left: 4.76, top: 1.12, width: 90.48, height: 75.37 });
   assert.equal(e.moderna, false);
 });
 
@@ -437,7 +439,7 @@ test("paginaEsquema: Compacto sem quadro de tabela; Moderno com faixa; originais
   assert.equal(paginaEsquema(layoutDe("lateral")).quadros.some((q) => q.nome === "legenda"), true);
 });
 
-test("paginaEsquema: tudo cabe no corpo; só no Compacto os módulos se sobrepõem ao mapa", () => {
+test("paginaEsquema: tudo cabe no corpo; só os módulos do Compacto e o norte do Mapa alto ficam sobre o mapa", () => {
   const sobrepoe = (a, b) => a.left < b.left + b.width - 0.01 && b.left < a.left + a.width - 0.01 &&
     a.top < b.top + b.height - 0.01 && b.top < a.top + a.height - 0.01;
   for (const layout of LAYOUTS) {
@@ -446,7 +448,7 @@ test("paginaEsquema: tudo cabe no corpo; só no Compacto os módulos se sobrepõ
       assert.ok(caixa.left >= 0 && caixa.top >= 0, `${layout.valor}/${nome}`);
       assert.ok(caixa.left + caixa.width <= 100.01 && caixa.top + caixa.height <= 100.01, `${layout.valor}/${nome}`);
       assert.ok(titulo, `${layout.valor}/${nome}`);
-      if (nome !== "mapa") assert.equal(sobrepoe(caixa, e.mapa), layout.valor === "aberto", `${layout.valor}/${nome}`);
+      if (nome !== "mapa") assert.equal(sobrepoe(caixa, e.mapa), layout.valor === "aberto" || titulo === "N", `${layout.valor}/${nome}`);
     }
   }
   assert.ok(Object.isFrozen(QUADRO_TITULOS));

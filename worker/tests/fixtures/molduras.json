@@ -5,48 +5,34 @@
       210
     ],
     "mapa": [
-      8,
-      25,
-      205,
-      125
+      10,
+      27,
+      194,
+      173
     ],
-    "imovel": [
-      217,
-      84,
-      72,
-      34
-    ],
+    "imovel": null,
     "tecnico": [
-      217,
-      121,
-      72,
-      27
+      207,
+      139,
+      80,
+      61
     ],
     "legenda": [
-      217,
-      151,
-      72,
-      18
+      207,
+      86,
+      80,
+      50
     ],
-    "orientacao": [
-      217,
-      172,
-      72,
-      30
-    ],
-    "tabela": [
-      8,
-      153,
-      205,
-      49
-    ],
+    "orientacao": null,
+    "tabela": null,
     "encarte": [
-      217,
-      25,
-      72,
+      207,
+      27,
+      80,
       56
     ],
-    "moderna": false
+    "moderna": false,
+    "guia": 2
   },
   "largo": {
     "pagina": [
@@ -90,7 +76,8 @@
       56
     ],
     "encarte": null,
-    "moderna": false
+    "moderna": false,
+    "guia": null
   },
   "aberto": {
     "pagina": [
@@ -98,38 +85,34 @@
       210
     ],
     "mapa": [
-      8,
-      25,
-      281,
-      177
+      10,
+      27,
+      277,
+      173
     ],
-    "imovel": [
-      8,
-      167,
-      86,
-      35
-    ],
+    "imovel": null,
     "tecnico": [
-      97,
-      167,
-      68,
-      35
+      16,
+      142,
+      84,
+      52
     ],
     "legenda": [
-      168,
-      167,
-      46,
+      203,
+      159,
+      78,
       35
     ],
-    "orientacao": [
-      217,
-      167,
-      72,
-      35
-    ],
+    "orientacao": null,
     "tabela": null,
-    "encarte": null,
-    "moderna": false
+    "encarte": [
+      203,
+      33,
+      78,
+      50
+    ],
+    "moderna": false,
+    "guia": 4
   },
   "retrato": {
     "pagina": [
@@ -137,33 +120,39 @@
       297
     ],
     "mapa": [
-      8,
-      25,
-      194,
-      178
+      10,
+      27,
+      190,
+      202
     ],
-    "imovel": [
-      74,
-      210,
-      62,
-      79
+    "imovel": null,
+    "tecnico": [
+      74.5,
+      232,
+      61,
+      55
     ],
-    "tecnico": null,
     "legenda": [
-      8,
-      210,
-      62,
-      79
+      10,
+      232,
+      61,
+      55
     ],
-    "orientacao": null,
+    "orientacao": [
+      16,
+      201,
+      22,
+      22
+    ],
     "tabela": null,
     "encarte": [
-      140,
-      210,
-      62,
-      79
+      139,
+      232,
+      61,
+      55
     ],
-    "moderna": false
+    "moderna": false,
+    "guia": 1
   },
   "moderno": {
     "pagina": [
@@ -207,6 +196,7 @@
       46
     ],
     "encarte": null,
-    "moderna": true
+    "moderna": true,
+    "guia": null
   }
 }

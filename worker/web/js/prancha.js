@@ -25,10 +25,11 @@ export const LAYOUTS = Object.freeze(
     { valor: "lateral", nome: "Legenda lateral", descricao: "Legenda na coluna direita, abaixo da escala.", ...original([215, 171.7, 75, 15]) },
     { valor: "inferior", nome: "Legenda inferior", descricao: "Legenda abaixo do mapa, ao lado da tabela.", ...original([118.5, 153.5, 87.57, 15]) },
     {
-      valor: "quadros", nome: "Quadros à direita", descricao: "Mapa principal, localização regional e informações na lateral.",
-      pagina: [297, 210], mapa: [8, 25, 205, 125], moderna: false,
-      quadros: { imovel: [217, 84, 72, 34], tecnico: [217, 121, 72, 27], legenda: [217, 151, 72, 18], orientacao: [217, 172, 72, 30], tabela: [8, 153, 205, 49] },
-      encarte: [217, 25, 72, 56],
+      valor: "quadros", nome: "Quadros à direita", descricao: "Mapa à esquerda; encarte com norte, legenda e metadados na lateral.",
+      pagina: [297, 210], mapa: [10, 27, 194, 173], moderna: false, guia: 2,
+      quadros: { imovel: null, tecnico: [207, 139, 80, 61], legenda: [207, 86, 80, 50], orientacao: null, tabela: null },
+      encarte: [207, 27, 80, 56],
+      titulos: { tecnico: "Escala e metadados", encarte: "Encarte e norte" },
     },
     {
       valor: "largo", nome: "Mapa largo", descricao: "Mapa de ponta a ponta e quadros embaixo.",
@@ -36,15 +37,19 @@ export const LAYOUTS = Object.freeze(
       quadros: { imovel: [8, 146, 58, 56], tecnico: [69, 146, 58, 33], legenda: [69, 182, 58, 20], orientacao: [130, 146, 48, 56], tabela: [181, 146, 108, 56] },
     },
     {
-      valor: "aberto", nome: "Compacto", descricao: "Mapa ocupa quase toda a folha, com módulos informativos sobrepostos.",
-      pagina: [297, 210], mapa: [8, 25, 281, 177], moderna: false,
-      quadros: { imovel: [8, 167, 86, 35], tecnico: [97, 167, 68, 35], legenda: [168, 167, 46, 35], orientacao: [217, 167, 72, 35], tabela: null },
+      valor: "aberto", nome: "Compacto", descricao: "Mapa ocupa quase toda a folha, com módulos sobrepostos nos cantos.",
+      pagina: [297, 210], mapa: [10, 27, 277, 173], moderna: false, guia: 4,
+      quadros: { imovel: null, tecnico: [16, 142, 84, 52], legenda: [203, 159, 78, 35], orientacao: null, tabela: null },
+      encarte: [203, 33, 78, 50],
+      titulos: { tecnico: "Metadados técnicos", legenda: "Legenda e escala", encarte: "Encarte e norte" },
     },
     {
       valor: "retrato", nome: "Mapa alto", descricao: "Mapa superior e rodapé dividido em três colunas.",
-      pagina: [210, 297], mapa: [8, 25, 194, 178], moderna: false,
-      quadros: { imovel: [74, 210, 62, 79], tecnico: null, legenda: [8, 210, 62, 79], orientacao: null, tabela: null },
-      encarte: [140, 210, 62, 79],
+      pagina: [210, 297], mapa: [10, 27, 190, 202], moderna: false, guia: 1,
+      quadros: { imovel: null, tecnico: [74.5, 232, 61, 55], legenda: [10, 232, 61, 55], orientacao: [16, 201, 22, 22], tabela: null },
+      encarte: [139, 232, 61, 55],
+      // O norte fica sobre o mapa, num quadro de 22 mm sem título no PDF: na prévia só cabe a letra.
+      titulos: { tecnico: "Escala e metadados", orientacao: "N" },
     },
     {
       valor: "moderno", nome: "Moderno", descricao: "Faixa verde no título e quadros coloridos à esquerda.",
@@ -58,7 +63,7 @@ export const LAYOUTS = Object.freeze(
 export const QUADRO_TITULOS = Object.freeze({
   imovel: "Dados do imóvel", tecnico: "Dados técnicos", dados: "Dados do imóvel", norte: "Norte", escala: "Escala",
   legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices",
-  coordenadas: "Coordenadas e fonte", autoria: "GL", encarte: "Localização regional",
+  coordenadas: "Coordenadas e fonte", autoria: "GL", encarte: "Encarte regional",
 });
 // Faixa da folha abaixo do cabeçalho (título, responsável e logo ficam acima de y = 24 mm em todos os layouts).
 const CORPO_TOPO = 24;
@@ -69,7 +74,7 @@ const MARGEM_INFERIOR = 5;
  * o corpo vai de y = 24 mm até a margem de baixo, e cada caixa vira { left, top, width, height } em %.
  * proporcao: largura/altura do corpo; fracaoMapa: altura do mapa sobre a do corpo.
  */
-export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros: configurados, encarte, moderna = false, solto = false }) {
+export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros: configurados, encarte, titulos = {}, moderna = false, solto = false }) {
   const alturaCorpo = altura - MARGEM_INFERIOR - CORPO_TOPO;
   const pct = (v) => Math.round(v * 1e4) / 100;
   const caixa = ([x, y, w, h]) => ({
@@ -78,10 +83,10 @@ export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros:
   const quadros = Object.entries(configurados).filter(([, c]) => c)
     .map(([nome, c]) => ({
       nome,
-      titulo: QUADRO_TITULOS[nome],
+      titulo: titulos[nome] ?? QUADRO_TITULOS[nome],
       caixa: caixa(c),
     }));
-  if (encarte) quadros.push({ nome: "encarte", titulo: QUADRO_TITULOS.encarte, caixa: caixa(encarte) });
+  if (encarte) quadros.push({ nome: "encarte", titulo: titulos.encarte ?? QUADRO_TITULOS.encarte, caixa: caixa(encarte) });
   return {
     proporcao: largura / alturaCorpo,
     fracaoMapa: mapa[3] / alturaCorpo,
@@ -92,12 +97,25 @@ export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros:
   };
 }
 
-/** Fração de baixo do mapa coberta por quadros opacos (só no Compacto); 0 quando nenhum fica sobre o mapa. */
-export function reservaInferior({ mapa: [mx, my, mw, mh], quadros }) {
-  const topos = Object.values(quadros)
-    .filter((c) => c && c[0] < mx + mw && mx < c[0] + c[2] && c[1] < my + mh && my < c[1] + c[3])
-    .map(([, y]) => y);
-  return topos.length ? (my + mh - Math.min(...topos)) / mh : 0;
+/**
+ * Margens do mapa (frações 0–1) até o maior retângulo sem quadros opacos em cima: { cima, direita, baixo, esquerda }.
+ * null quando nenhum quadro fica sobre o mapa. No Compacto os módulos ficam em três cantos; no Mapa alto, o norte em um.
+ */
+export function margensLivres({ mapa: [mx, my, mw, mh], quadros, encarte }) {
+  const sobre = [...Object.values(quadros), encarte]
+    .filter((c) => c && c[0] < mx + mw && mx < c[0] + c[2] && c[1] < my + mh && my < c[1] + c[3]);
+  if (!sobre.length) return null;
+  const xs = [mx, mx + mw, ...sobre.flatMap(([x, , w]) => [x, x + w])];
+  const ys = [my, my + mh, ...sobre.flatMap(([, y, , h]) => [y, y + h])];
+  let melhor = null;
+  for (const x0 of xs) for (const x1 of xs) for (const y0 of ys) for (const y1 of ys) {
+    if (x1 <= x0 || y1 <= y0) continue;
+    if (sobre.some(([x, y, w, h]) => x < x1 && x0 < x + w && y < y1 && y0 < y + h)) continue;
+    const area = (x1 - x0) * (y1 - y0);
+    if (!melhor || area > melhor.area) melhor = { area, x0, x1, y0, y1 };
+  }
+  const { x0, x1, y0, y1 } = melhor;
+  return { cima: (y0 - my) / mh, direita: (mx + mw - x1) / mw, baixo: (my + mh - y1) / mh, esquerda: (x0 - mx) / mw };
 }
 
 /** Layout pelo valor; desconhecido ou ausente (jobs antigos) é o Padrão. */

@@ -243,7 +243,7 @@ function icone(nome, classe = "") {
 }
 
 /** Desenho esquemático da folha: só título, área do mapa e quadros, nas posições do PDF. Sem nenhum mapa. */
-function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna, solto }) {
+function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna, solto, guia }) {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "mini");
   svg.setAttribute("viewBox", `0 0 ${largura} ${altura}`);
@@ -256,8 +256,8 @@ function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna,
     pai.append(r);
   };
   ret(svg, "mini-folha", 0, 0, largura, altura);
-  ret(svg, "mini-faixa", 8, 6, largura - 16, 18);
-  ret(svg, "mini-titulo", largura * 0.18, 8, largura * 0.64, 6);
+  ret(svg, "mini-faixa", ...(guia ? [10, 10, largura - 20, 14] : [8, 6, largura - 16, 18])); // guia: margem de 10 mm
+  ret(svg, "mini-titulo", largura * 0.18, guia ? 12 : 8, largura * 0.64, 6);
   ret(svg, "mini-mapa", ...mapa);
   for (const [nome, caixa] of Object.entries(quadros)) {
     if (!caixa) continue;
@@ -304,6 +304,7 @@ function renderPagina(doc, folha, esquema) {
   doc.querySelector("[data-quadros]").replaceChildren(...esquema.quadros.map(({ nome, titulo, caixa }) => {
     const atributos = { class: "quadro", "data-quadro": nome };
     if (nome === "autoria") atributos["aria-label"] = "Autoria: Gerado pelo GeoLume";
+    if (titulo === "N") atributos["aria-label"] = "Norte";
     const quadro = el("div", atributos);
     posicao(quadro, caixa);
     quadro.append(el("span", { class: "quadro-titulo" }, titulo));

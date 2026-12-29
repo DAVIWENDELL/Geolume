@@ -25,48 +25,67 @@ def test_quadros_na_margem_e_sem_sobreposicao(nome):
     for x, y, w, h in caixas:
         assert x >= 5 and y >= 24 and x + w <= moldura.pagina[0] - 5 and y + h <= moldura.pagina[1] - 5
     for a, b in itertools.combinations(caixas, 2):
-        if nome == "aberto" and (a == moldura.mapa or b == moldura.mapa):
-            continue  # Compacto sobrepõe módulos informativos ao mapa de propósito
+        sobre_o_mapa = {"aberto": (moldura.encarte, moldura.legenda, moldura.tecnico), "retrato": (moldura.orientacao,)}
+        if a == moldura.mapa and b in sobre_o_mapa.get(nome, ()):
+            continue  # sobreposição do guia: módulos do Compacto e norte do Mapa alto
         assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
 
 
-def test_quadros_encarte_fica_na_coluna_direita_sem_cobrir_o_mapa():
-    moldura = MOLDURAS["quadros"]
-    assert moldura.encarte is not None
-    assert moldura.encarte[0] >= moldura.mapa[0] + moldura.mapa[2]
-    assert moldura.encarte[0] + moldura.encarte[2] <= moldura.pagina[0] - 5
-    assert moldura.tabela is not None
-    assert moldura.tabela[1] >= moldura.mapa[1] + moldura.mapa[3]
+# Modelos do guia do cliente: Mapa alto = Modelo 1, Quadros à direita = Modelo 2, Compacto = Modelo 4.
+GUIA = {"retrato": 1, "quadros": 2, "aberto": 4}
 
 
-def test_mapa_alto_tem_mapa_superior_e_rodape_em_tres_colunas():
-    moldura = MOLDURAS["retrato"]
-    assert moldura.mapa[1] + moldura.mapa[3] <= 207
-    assert moldura.mapa[3] >= 175
-    caixas = tuple(c for c in (
-        moldura.imovel, moldura.tecnico, moldura.legenda, moldura.orientacao, moldura.tabela, moldura.encarte
-    ) if c)
-    colunas = sorted({round(x, 1): w for x, y, w, h in caixas if x >= 5 and y >= 208}.items())
-    assert len(colunas) == 3
-    larguras = [w for _, w in colunas]
-    assert max(larguras) - min(larguras) <= 1
-    assert moldura.tabela is None
-    assert moldura.tecnico is None and moldura.orientacao is None
-    assert moldura.legenda is not None and moldura.imovel is not None and moldura.encarte is not None
-    assert moldura.legenda[0] < moldura.imovel[0] < moldura.encarte[0]
+def test_so_os_modelos_do_guia_sao_marcados():
+    assert {nome: m.guia for nome, m in MOLDURAS.items() if m.guia} == GUIA
 
 
-def test_compacto_reserva_quase_toda_a_prancha_e_sobrepoe_modulos():
-    moldura = MOLDURAS["aberto"]
-    x, y, largura, altura = moldura.mapa
+@pytest.mark.parametrize("nome", GUIA)
+def test_modelos_do_guia_respeitam_a_margem_de_10_mm(nome):
+    m = MOLDURAS[nome]
+    for x, y, w, h in (c for c in (getattr(m, q) for q in QUADROS) if c):
+        assert x >= 10 and y >= 10 and x + w <= m.pagina[0] - 10 and y + h <= m.pagina[1] - 10
+    assert m.tabela is None  # o guia não tem tabela na prancha: a lista fica no memorial
 
-    assert y + altura == moldura.pagina[1] - 8
-    for nome in ("imovel", "tecnico", "legenda", "orientacao"):
-        caixa = getattr(moldura, nome)
-        assert caixa is not None
-        cx, cy, cw, ch = caixa
-        assert max(x, cx) < min(x + largura, cx + cw)
-        assert max(y, cy) < min(y + altura, cy + ch)
+
+def test_modelo_2_tem_mapa_de_70_por_cento_e_tres_modulos_empilhados():
+    m = MOLDURAS["quadros"]
+    util = m.pagina[0] - 20
+    assert m.mapa[2] / util == pytest.approx(0.70, abs=0.01)
+    assert m.encarte[2] / util == pytest.approx(0.30, abs=0.015)
+    coluna = [m.encarte, m.legenda, m.tecnico]  # de cima para baixo: encarte e norte, legenda, escala e metadados
+    assert {(c[0], c[2]) for c in coluna} == {(m.encarte[0], m.encarte[2])}
+    assert coluna[0][0] > m.mapa[0] + m.mapa[2]
+    assert coluna[0][1] == m.mapa[1]
+    assert coluna[-1][1] + coluna[-1][3] == m.mapa[1] + m.mapa[3]
+    assert {b[1] - (a[1] + a[3]) for a, b in itertools.pairwise(coluna)} == {3}
+    assert m.imovel is None and m.orientacao is None
+
+
+def test_modelo_1_tem_mapa_de_75_por_cento_e_rodape_de_20_em_tres_colunas_iguais():
+    m = MOLDURAS["retrato"]
+    util = m.pagina[1] - 20
+    assert m.mapa[3] / util == pytest.approx(0.75, abs=0.03)  # os vãos entre os blocos saem do mapa
+    colunas = [m.legenda, m.tecnico, m.encarte]  # legenda, escala e metadados, encarte
+    assert colunas[0][3] / util == pytest.approx(0.20, abs=0.01)
+    assert len({(c[1], c[2], c[3]) for c in colunas}) == 1
+    vaos = [b[0] - (a[0] + a[2]) for a, b in itertools.pairwise(colunas)]
+    assert vaos[0] == vaos[1] >= 3
+    assert colunas[0][0] == m.mapa[0] and colunas[-1][0] + colunas[-1][2] == m.mapa[0] + m.mapa[2]
+    x, y, w, h = m.orientacao  # norte: canto inferior esquerdo, dentro do mapa
+    assert m.mapa[0] < x and x + w < m.pagina[0] / 2 and y > m.mapa[1] + m.mapa[3] / 2 and y + h < m.mapa[1] + m.mapa[3]
+
+
+def test_modelo_4_cobre_a_prancha_e_poe_os_modulos_nos_cantos():
+    m = MOLDURAS["aberto"]
+    x, y, w, h = m.mapa
+    assert w * h / ((m.pagina[0] - 20) * (m.pagina[1] - 20)) == pytest.approx(0.92, abs=0.015)
+    meio_x, meio_y = x + w / 2, y + h / 2
+    for cx, cy, cw, ch in (m.encarte, m.legenda, m.tecnico):
+        assert x < cx and cx + cw < x + w and y < cy and cy + ch < y + h
+    assert m.encarte[0] > meio_x and m.encarte[1] + m.encarte[3] < meio_y  # superior direita
+    assert m.tecnico[0] + m.tecnico[2] < meio_x and m.tecnico[1] > meio_y  # inferior esquerda
+    assert m.legenda[0] > meio_x and m.legenda[1] > meio_y  # inferior direita
+    assert m.imovel is None and m.orientacao is None
 
 
 CASOS = list(itertools.product(MOLDURAS, (False, True), (6, 30)))
@@ -174,7 +193,8 @@ def test_pdf_da_moldura(qgis_app, tmp_path, nome, cheio, n):
     assert pdf_verif.paginas(pdf) == 1
     assert pdf_verif.sobrepostas(pdf) == []
     texto = " ".join(pdf_verif.texto(pdf).split())
-    for esperado in ("Dados do imóvel", "Dados técnicos", "Legenda", "Limite do imóvel", "Escala 1:",
+    titulos = ("Metadados técnicos",) if nome == "aberto" else ("Dados do imóvel", "Dados técnicos")
+    for esperado in (*titulos, "Legenda", "Limite do imóvel", "Escala 1:",
                      f"Vértices: {n}", f"{summary.area_ha:.4f} ha", "MAPA DE LOCALIZAÇÃO"):
         assert esperado in texto, esperado
     assert ("Tabela de vértices" in texto) == (moldura.tabela is not None)
@@ -226,24 +246,93 @@ def test_encarte_retrato_atribui_fonte_ibge_e_declara_localizacao_indicativa(qgi
     assert "Localização indicativa — não representa limite cadastral" in texto
 
 
-def test_mapa_alto_tem_espacos_iguais_entre_as_colunas_do_rodape():
-    m = MOLDURAS["retrato"]
-    colunas = [m.legenda, m.imovel, m.encarte]
-    vaos = [b[0] - (a[0] + a[2]) for a, b in zip(colunas, colunas[1:])]
-    assert vaos[0] == vaos[1] >= 3
-    assert colunas[0][0] == m.mapa[0]
-    assert colunas[-1][0] + colunas[-1][2] == m.mapa[0] + m.mapa[2]
+def _textos_por_quadro(layout, moldura):
+    """Quadro -> rótulos, figuras e barra de escala inteiros dentro dele."""
+    from qgis.core import QgsLayoutItemLabel, QgsLayoutItemMap, QgsLayoutItemPicture, QgsLayoutItemScaleBar
+
+    nomes = {}
+    for q in QUADROS[1:]:
+        caixa = getattr(moldura, q)
+        if not caixa:
+            continue
+        x, y, w, h = caixa
+        nomes[q] = set()
+        for item in layout.items():
+            if not isinstance(item, (QgsLayoutItemLabel, QgsLayoutItemMap, QgsLayoutItemPicture, QgsLayoutItemScaleBar)):
+                continue
+            pos, tam = item.positionWithUnits(), item.sizeWithUnits()
+            if x <= pos.x() and y <= pos.y() and pos.x() + tam.width() <= x + w and pos.y() + tam.height() <= y + h:
+                nomes[q].add(item.currentText() if isinstance(item, QgsLayoutItemLabel) else
+                             {"QgsLayoutItemMap": "<encarte>", "QgsLayoutItemScaleBar": "<barra>"}.get(
+                                 type(item).__name__, "<marca>" if item.id() == "Marca GeoLume" else "<rosa>"))
+    return nomes
 
 
-def test_quadros_coluna_lateral_termina_com_a_tabela_e_tem_vaos_iguais():
-    m = MOLDURAS["quadros"]
-    coluna = [m.encarte, m.imovel, m.tecnico, m.legenda, m.orientacao]
-    assert coluna[0][1] == m.mapa[1]
-    assert coluna[-1][1] + coluna[-1][3] == m.tabela[1] + m.tabela[3]
-    assert {b[1] - (a[1] + a[3]) for a, b in zip(coluna, coluna[1:])} == {3}
+@pytest.mark.parametrize("nome", GUIA)
+def test_conteudo_de_cada_modulo_segue_o_guia(qgis_app, fixtures_dir, nome):
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import TEXTO_AUTORIA, TEXTO_FONTE_MOLDURA, montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda=nome))  # noqa: F841
+    q = _textos_por_quadro(layout, MOLDURAS[nome])
+    [escala] = [t for textos in q.values() for t in textos if t.startswith("Escala 1:")]
+    metadados = {f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", TEXTO_FONTE_MOLDURA, TEXTO_AUTORIA, "<marca>"}
+    if nome == "retrato":
+        assert {"Legenda", "Limite do imóvel"} <= q["legenda"]
+        assert {"Escala e metadados", escala, "<barra>"} | metadados <= q["tecnico"]
+        assert {"Encarte regional", "<encarte>"} <= q["encarte"]
+        assert {"<rosa>", "N", "S", "L", "O"} == q["orientacao"]
+    elif nome == "quadros":
+        assert {"Encarte e norte", "<encarte>", "<rosa>"} <= q["encarte"]
+        assert {"Legenda", "Limite do imóvel"} <= q["legenda"]
+        assert {"Escala e metadados", escala, "<barra>"} | metadados <= q["tecnico"]
+    else:
+        assert {"Encarte e norte", "<encarte>", "<rosa>"} <= q["encarte"]
+        assert {"Metadados técnicos"} | metadados <= q["tecnico"]
+        assert {"Legenda e escala", "Limite do imóvel", escala, "<barra>"} <= q["legenda"]
 
 
-@pytest.mark.parametrize("nome", ["quadros", "retrato"])
+@pytest.mark.parametrize("nome", GUIA)
+def test_faixa_do_titulo_dos_modelos_do_guia_fica_na_margem(qgis_app, fixtures_dir, nome):
+    from qgis.core import QgsLayoutItemLabel
+
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
+    projeto, layout = montar_mapa(summary, prancha=Prancha(legenda=nome))  # noqa: F841
+    [faixa] = [i for i in layout.items() if isinstance(i, QgsLayoutItemLabel) and i.id() == "Faixa do título"]
+    pos, tam = faixa.positionWithUnits(), faixa.sizeWithUnits()
+    largura, _ = MOLDURAS[nome].pagina
+    assert (pos.x(), pos.y(), tam.width(), tam.height()) == (10, 10, largura - 20, 14)
+
+
+@pytest.mark.parametrize("nome", GUIA)
+@pytest.mark.parametrize("uf,lon,lat", (("DF", -47.9, -15.8), ("PA", -49.7, -2.8)))
+def test_encarte_destaca_o_imovel_com_retangulo_vermelho(qgis_app, tmp_path, nome, uf, lon, lat):
+    from geolume_worker.input_loader import load_input
+    from geolume_worker.layout import montar_mapa
+    from geolume_worker.prancha import Prancha
+    from geolume_worker.processing import process
+
+    anel = [[lon, lat], [lon + 0.002, lat], [lon + 0.002, lat + 0.002], [lon, lat + 0.002], [lon, lat]]
+    origem = tmp_path / "p.geojson"
+    origem.write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"uf": uf}, "geometry": {"type": "Polygon", "coordinates": [anel]}}]}))
+    projeto, layout = montar_mapa(process(load_input(origem)), prancha=Prancha(legenda=nome))  # noqa: F841
+    [camada] = projeto.mapLayersByName("Centroide indicativo")
+    simbolo = camada.renderer().symbol().symbolLayer(0)
+    assert simbolo.shape().name == "Square"
+    assert simbolo.color().alpha() == 0  # vazado: o contorno estadual aparece dentro
+    assert simbolo.strokeColor().name() == "#bd3231"
+
+
+@pytest.mark.parametrize("nome", ["quadros", "retrato", "aberto"])
 def test_creditos_do_encarte_sao_legiveis_e_cabem_na_caixa(qgis_app, tmp_path, nome):
     """Pelo menos 6 pt (o mínimo da prancha), sem reticências, corte, linha sobreposta ou invasão do mapa do Brasil."""
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemMap
@@ -263,9 +352,9 @@ def test_creditos_do_encarte_sao_legiveis_e_cabem_na_caixa(qgis_app, tmp_path, n
         key=lambda i: i.positionWithUnits().y(),
     )
     assert len(creditos) == 3
-    mapa = next(i for i in layout.items() if isinstance(i, QgsLayoutItemMap)
-                and (i.positionWithUnits().x(), i.positionWithUnits().y()) == (x, y))
-    topo = y + mapa.sizeWithUnits().height()
+    mapa = min((i for i in layout.items() if isinstance(i, QgsLayoutItemMap)), key=lambda i: i.sizeWithUnits().width())
+    assert mapa.positionWithUnits().y() >= y
+    topo = mapa.positionWithUnits().y() + mapa.sizeWithUnits().height()
     for rotulo in creditos:
         pos, tam, texto = rotulo.positionWithUnits(), rotulo.sizeWithUnits(), rotulo.sizeForText()
         assert rotulo.textFormat().size() >= 6
@@ -277,7 +366,7 @@ def test_creditos_do_encarte_sao_legiveis_e_cabem_na_caixa(qgis_app, tmp_path, n
 
 
 def test_fonte_e_autoria_no_mapa_alto(qgis_app, tmp_path):
-    """Retrato do guia: fonte e autoria ficam no quadro central combinado com os metadados e a escala."""
+    """Modelo 1 do guia: fonte e autoria ficam na coluna central, com a escala e os metadados."""
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
 
     import pdf_verif
@@ -290,7 +379,7 @@ def test_fonte_e_autoria_no_mapa_alto(qgis_app, tmp_path):
     summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 30)))
     prancha = Prancha(legenda="retrato")
     projeto, layout = montar_mapa(summary, prancha=prancha)  # noqa: F841
-    moldura_central = MOLDURAS["retrato"].imovel
+    moldura_central = MOLDURAS["retrato"].tecnico
     assert moldura_central is not None
     x, y, largura, altura = moldura_central
 
@@ -315,9 +404,8 @@ def test_fonte_e_autoria_no_mapa_alto(qgis_app, tmp_path):
     assert TEXTO_AUTORIA in texto
 
 
-def test_retrato_matricula_e_tipo_inteiros_e_norte_escala_no_quadro_da_legenda(qgis_app, tmp_path, fixtures_dir):
-    """Mapa alto: matrícula e tipo em linhas próprias, sem corte; norte e escala vão para a coluna da legenda,
-    liberando altura no quadro central (DESIGN.md: rodapé imóvel/técnico, legenda/norte-escala e encarte)."""
+def test_retrato_matricula_e_tipo_inteiros_na_legenda_e_escala_no_centro(qgis_app, tmp_path, fixtures_dir):
+    """Modelo 1 do guia: o imóvel é identificado na coluna da legenda, sem corte; a escala fica na coluna central."""
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture, QgsLayoutItemScaleBar
 
     import pdf_verif
@@ -339,15 +427,14 @@ def test_retrato_matricula_e_tipo_inteiros_e_norte_escala_no_quadro_da_legenda(q
 
     rotulos = {i.currentText(): i for i in layout.items() if isinstance(i, QgsLayoutItemLabel)}
     for texto in ("Matrícula: EXEMPLO-0001", "Tipo: Gleba rural", "Município/UF: Brasília/DF"):
-        assert texto in rotulos and dentro(rotulos[texto], moldura.imovel), texto
-    centrais = [t for t, i in rotulos.items() if dentro(i, moldura.imovel)]
-    assert not [t for t in centrais if t.endswith("…")], centrais
+        assert texto in rotulos and dentro(rotulos[texto], moldura.legenda), texto
+    textos = [t for t, i in rotulos.items() if dentro(i, moldura.legenda) or dentro(i, moldura.tecnico)]
+    assert not [t for t in textos if t.endswith("…")], textos
 
-    assert dentro(rotulos["Norte e escala"], moldura.legenda)
     [escala] = [i for i in layout.items() if isinstance(i, QgsLayoutItemScaleBar)]
-    assert dentro(escala, moldura.legenda)
+    assert dentro(escala, moldura.tecnico)
     rosas = [i for i in layout.items() if isinstance(i, QgsLayoutItemPicture) and i.id() != "Marca GeoLume"]
-    assert rosas and all(dentro(r, moldura.legenda) for r in rosas)
+    assert rosas and all(dentro(r, moldura.orientacao) for r in rosas)
 
     pdf = export_map_pdf(summary, tmp_path / "retrato.pdf", prancha=prancha)
     assert pdf_verif.paginas(pdf) == 1
@@ -356,14 +443,14 @@ def test_retrato_matricula_e_tipo_inteiros_e_norte_escala_no_quadro_da_legenda(q
     assert "Matrícula: EXEMPLO-0001" in texto and "Tipo: Gleba rural" in texto
 
 
-def _rotulos_do_quadro_central_retrato(summary):
+def _rotulos_da_legenda_retrato(summary):
     from qgis.core import QgsLayoutItemLabel
 
     from geolume_worker.layout import montar_mapa
     from geolume_worker.prancha import Prancha
 
     projeto, layout = montar_mapa(summary, prancha=Prancha(legenda="retrato"))  # noqa: F841
-    x, y, largura, altura = MOLDURAS["retrato"].imovel
+    x, y, largura, altura = MOLDURAS["retrato"].legenda
     rotulos = []
     for item in layout.items():
         if isinstance(item, QgsLayoutItemLabel):
@@ -375,7 +462,7 @@ def _rotulos_do_quadro_central_retrato(summary):
 
 
 def test_retrato_nome_longo_quebra_em_linhas_sem_reticencias(qgis_app, tmp_path, fixtures_dir):
-    """Mapa alto: nome longo do imóvel quebra em linhas dentro do quadro central, sem cortar nem sobrepor."""
+    """Mapa alto: nome longo do imóvel quebra em linhas dentro da coluna da legenda, sem cortar nem sobrepor."""
     import pdf_verif
     from geolume_worker.input_loader import load_input
     from geolume_worker.layout import export_map_pdf
@@ -384,7 +471,7 @@ def test_retrato_nome_longo_quebra_em_linhas_sem_reticencias(qgis_app, tmp_path,
 
     summary = process(load_input(fixtures_dir / "imovel_alongado.geojson"))
     assert summary.properties["nome_imovel"] == "Faixa Fictícia do Córrego Comprido"
-    rotulos = _rotulos_do_quadro_central_retrato(summary)
+    rotulos = _rotulos_da_legenda_retrato(summary)
     textos = [t for _, _, t in rotulos]
     assert not [t for t in textos if "…" in t], textos
     inicio = next(i for i, t in enumerate(textos) if t.startswith("Imóvel: "))
@@ -393,7 +480,7 @@ def test_retrato_nome_longo_quebra_em_linhas_sem_reticencias(qgis_app, tmp_path,
     assert " ".join(textos[inicio:fim]) == "Imóvel: Faixa Fictícia do Córrego Comprido"
     for (_, base, _), (topo, _, _) in itertools.pairwise(rotulos):
         assert base <= topo + 0.3  # cada linha começa abaixo da anterior (rótulos de 3,75 mm com passo de 4 mm)
-    for texto in ("Matrícula: FICT-0002", "Tipo: Faixa de servidão", "Fonte: GeoJSON fornecido pelo usuário"):
+    for texto in ("Matrícula: FICT-0002", "Tipo: Faixa de servidão"):
         assert texto in textos
 
     pdf = export_map_pdf(summary, tmp_path / "retrato.pdf", prancha=Prancha(legenda="retrato"))
@@ -411,26 +498,19 @@ def test_retrato_nome_exagerado_para_em_tres_linhas_dentro_do_quadro(qgis_app, t
     dados = json.loads(caminho.read_text(encoding="utf-8"))
     dados["features"][0]["properties"]["nome_imovel"] = " ".join(["Fazenda Fictícia Muito Comprida"] * 8)
     caminho.write_text(json.dumps(dados, ensure_ascii=False), encoding="utf-8")
-    textos = [t for _, _, t in _rotulos_do_quadro_central_retrato(process(load_input(caminho)))]
+    textos = [t for _, _, t in _rotulos_da_legenda_retrato(process(load_input(caminho)))]
     inicio = next(i for i, t in enumerate(textos) if t.startswith("Imóvel: "))
     fim = next(i for i, t in enumerate(textos) if t.startswith("Proprietário: "))
     assert fim - inicio == 3
     assert textos[fim - 1].endswith("…")
 
 
-def test_retrato_nome_curto_continua_em_uma_linha(qgis_app, tmp_path, fixtures_dir):
+def test_retrato_nome_curto_fica_em_uma_linha(qgis_app, fixtures_dir):
     from geolume_worker.input_loader import load_input
     from geolume_worker.processing import process
 
-    summary = process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson"))
-    rotulos = _rotulos_do_quadro_central_retrato(summary)
-    posicoes = {t: round(topo, 2) for topo, _, t in rotulos}
-    # Mesmas posições de antes da quebra de linhas.
-    assert posicoes["Imóvel: Sítio Boa Vista"] == 217.5
-    assert posicoes["Proprietário: Proprietário de exemplo"] == 221.5
-    assert posicoes["Tipo: Gleba rural"] == 233.5
-    assert posicoes["Dados técnicos"] == 238.5
-    assert posicoes["Fonte: GeoJSON fornecido pelo usuário"] == 259.5
+    textos = [t for _, _, t in _rotulos_da_legenda_retrato(process(load_input(fixtures_dir / "gleba_rural_exemplo.geojson")))]
+    assert textos.index("Proprietário: Proprietário de exemplo") == textos.index("Imóvel: Sítio Boa Vista") + 1
 
 
 def test_escala_numerica_e_a_do_mapa(qgis_app, tmp_path):
@@ -452,13 +532,12 @@ def test_escala_numerica_e_a_do_mapa(qgis_app, tmp_path):
 
 
 @pytest.mark.parametrize(("legenda", "n", "exibidos_esperados"), [
-    ("quadros", 6, 6), ("quadros", 30, 6),
     ("moderno", 7, 7), ("moderno", 8, 5), ("moderno", 30, 5),
 ])
 def test_fonte_e_autoria_no_rodape_da_tabela(qgis_app, tmp_path, legenda, n, exibidos_esperados):
-    """Quadros à direita e Moderno: o quadro técnico (28 mm) não comporta fonte e autoria; elas ficam no rodapé do
-    quadro "Tabela de vértices", abaixo da tabela e do aviso. Inteira até 6 vértices (Quadros) ou 7 (Moderno); acima
-    disso, a prancha mostra 6 ou 5 linhas e diz quantas, e a lista completa fica no memorial."""
+    """Moderno: o quadro técnico (28 mm) não comporta fonte e autoria; elas ficam no rodapé do quadro "Tabela de
+    vértices", abaixo da tabela e do aviso. Inteira até 7 vértices; acima disso, a prancha mostra 5 linhas e diz
+    quantas, e a lista completa fica no memorial."""
     import re
 
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
@@ -571,9 +650,9 @@ def test_fonte_e_autoria_no_mapa_largo_e_no_compacto(qgis_app, tmp_path, legenda
         assert "Exibidos 12 de 30 vértices." in texto
 
 
-# Fonte e autoria: Mapa alto no painel central; Quadros à direita e Moderno no rodapé da tabela; Mapa largo em
-# "Dados do imóvel"; Compacto em "Dados técnicos". Todo mapa traz a marca.
-_FONTE_AUTORIA_ESPERADA = {"retrato": "imovel", "quadros": "tabela", "largo": "imovel", "moderno": "tabela", "aberto": "tecnico"}
+# Fonte e autoria: nos modelos do guia, no módulo de metadados; Moderno no rodapé da tabela; Mapa largo em
+# "Dados do imóvel". Todo mapa traz a marca.
+_FONTE_AUTORIA_ESPERADA = {"retrato": "tecnico", "quadros": "tecnico", "largo": "imovel", "moderno": "tabela", "aberto": "tecnico"}
 
 
 @pytest.mark.parametrize("nome", MOLDURAS)
@@ -639,7 +718,7 @@ def test_titulo_longo_com_logo_nao_fica_menor_que_o_responsavel(qgis_app, tmp_pa
             assert texto.width() <= caixa.width() and texto.height() <= caixa.height()
 
 
-@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", "quadros", "largo", "moderno"))
+@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", "largo", "moderno"))
 def test_colunas_da_tabela_alinhadas_no_pdf(qgis_app, tmp_path, nome):
     """V1 e V10, azimutes de 2 e 3 algarismos: cada coluna numérica termina no mesmo x."""
     import pdf_verif
@@ -683,7 +762,7 @@ def test_linhas_da_tabela_tem_a_mesma_largura_com_qualquer_numero_de_algarismos(
         assert max(larguras) - min(larguras) < 0.2, larguras
 
 
-@pytest.mark.parametrize("nome", ("quadros", "retrato"))
+@pytest.mark.parametrize("nome", ("quadros", "retrato", "aberto"))
 @pytest.mark.parametrize("uf,lon,lat", (("DF", -47.9, -15.8), ("PA", -49.7, -2.8)))
 def test_uf_realcada_aparece_no_encarte(qgis_app, tmp_path, nome, uf, lon, lat):
     """O verde da UF é visto no PDF mesmo no DF, menor que o marcador; o marcador vermelho continua lá."""

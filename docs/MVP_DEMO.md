@@ -12,7 +12,8 @@ O GeoLume transforma um arquivo geográfico aceito em uma prancha cartográfica 
 - Escolha entre oito modelos de prancha, com personalização de título, responsável, cores, estilo do polígono e logo.
 - Geração de `mapa.pdf`, `memorial.pdf` preliminar e `resultado.json`.
 - Rosa dos ventos nos oito modelos.
-- Encarte de localização do Brasil/UF nos modelos **Mapa alto** e **Quadros à direita**, baseado na malha IBGE 2025. O destaque de UF e o ponto do imóvel são indicativos; o encarte não demarca limites cadastrais.
+- **Mapa alto**, **Quadros à direita** e **Compacto** seguem os Modelos 1, 2 e 4 do guia de layout do cliente; os outros cinco têm design próprio.
+- Encarte de localização do Brasil/UF nesses três modelos, baseado na malha IBGE 2025. O destaque de UF e o retângulo do imóvel são indicativos; o encarte não demarca limites cadastrais.
 
 ## Roteiro curto de demonstração
 
@@ -27,25 +28,28 @@ Use somente arquivos fictícios nessa demonstração. Não inclua dados pessoais
 
 - A entrada atual é GeoJSON com **um polígono**; KML, Shapefile, GeoPackage e comparação temporal não estão implementados.
 - O memorial é preliminar, não é laudo, certificação nem documento legal definitivo.
-- No Compacto, quando o imóvel alcançaria os módulos, o mapa sai numa escala menor para o contorno ficar inteiro na área livre.
-- A malha IBGE e o ponto do encarte são referências visuais, não limites legais, cadastrais ou de propriedade.
+- O Modelo 3 do guia (comparativo de dois anos) não está implementado: exige duas entradas.
+- No Compacto e no Mapa alto, quando o imóvel alcançaria um quadro sobre o mapa, o mapa sai numa escala menor para o contorno ficar inteiro na área livre.
+- A malha IBGE e o retângulo do encarte são referências visuais, não limites legais, cadastrais ou de propriedade.
 - Satélite e camadas oficiais adicionais não estão ativos. O mapa-base de ruas é apenas para pré-visualização e depende da política do provedor.
 - Os testes executados são técnicos e usam dados fictícios; não substituem validação de aceite do cliente.
-- Fonte da geometria, marca "Gerado pelo GeoLume" estão nos oito modelos; a grade de coordenadas, em todos menos o Compacto:
+- Fonte da geometria, marca "Gerado pelo GeoLume" e grade de coordenadas estão nos oito modelos:
   - **Padrão**, **Legenda lateral** e **Legenda inferior** trazem fonte da geometria, marca e grade de coordenadas;
-  - **Mapa alto** traz fonte da geometria e marca (no painel central do rodapé) e grade de coordenadas (latitude por dentro da borda esquerda do mapa, longitude abaixo dele);
-  - **Quadros à direita** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa) e fonte da geometria e marca no rodapé do quadro Tabela de vértices; para caberem, a prancha mostra até 6 vértices e avisa quantos foram exibidos, e a lista completa fica no memorial;
+  - **Mapa alto** traz fonte da geometria e marca no quadro Escala e metadados;
+  - **Quadros à direita** traz fonte da geometria e marca no quadro Escala e metadados;
   - **Mapa largo** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa), e fonte da geometria e marca no rodapé do quadro Dados do imóvel;
   - **Moderno** traz grade de coordenadas (latitude por dentro da borda esquerda, longitude por dentro do topo do mapa) e fonte da geometria e marca no rodapé do quadro Tabela de vértices; a tabela sai inteira até 7 vértices e, acima disso, mostra 5 e avisa quantos foram exibidos, com a lista completa no memorial;
-  - **Compacto** traz fonte da geometria e marca no quadro Dados técnicos, mas sai sem grade.
+  - **Compacto** traz fonte da geometria e marca no quadro Metadados técnicos;
+  - nesses três, os rótulos da grade ficam por dentro do mapa e a lista de vértices fica só no memorial.
 - O estado verificado neste documento é **local**. Não significa que o sistema esteja publicado, instalado no ambiente do cliente, ou pronto para produção com dados reais.
 
 ## Evidência técnica desta versão
 
-- Worker/PyQGIS: 1.903 testes aprovados e 2 ignorados (2026-12-28).
-- Testes unitários da interface: 285 aprovados (2026-12-28).
-- Testes E2E da interface: 311 aprovados, 11 ignorados e nenhuma falha na suíte completa, rodada em duas partes (2026-12-28). Dois dos ignorados são o teste de autenticação sobre acesso a jobs legados (desktop e celular): o banco local não tinha jobs legados, então essa regra não foi verificada nesta rodada.
+- Worker/PyQGIS: 1.934 aprovados e 2 ignorados (2026-12-29).
+- Testes unitários da interface: 286 aprovados (2026-12-29).
+- Testes E2E da interface: 311 aprovados, 11 ignorados e nenhuma falha, na suíte completa, em três partes (2026-12-29). Dois dos ignorados são o teste de acesso a jobs legados (computador e celular): o banco não tinha jobs legados, então essa regra não foi verificada nesta rodada.
 - Integração com PostgreSQL real: 5 testes aprovados, com usuário/job temporários removidos ao final.
+- Comparação com o guia do cliente e pendências de aceite: `signoff/2026-12-29-modelos-do-guia.md`.
 - PDFs A4 reais dos modelos Mapa alto, Quadros à direita, Mapa largo e Compacto foram gerados com dados fictícios e inspecionados.
 
 Os testes comprovam os cenários automatizados descritos; não são garantia de adequação profissional ou legal para um caso real.

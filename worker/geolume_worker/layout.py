@@ -1,5 +1,6 @@
 """Layout de impressão A4 exportado para PDF: os três originais e as molduras de molduras.py."""
 
+import itertools
 import math
 from pathlib import Path
 
@@ -31,6 +32,7 @@ from qgis.core import (
     QgsRectangle,
     QgsRenderContext,
     QgsSingleSymbolRenderer,
+    QgsTextBufferSettings,
     QgsTextFormat,
     QgsTextRenderer,
     QgsVectorLayer,
@@ -64,20 +66,21 @@ MARCA_GEOLUME = Path(__file__).resolve().parent.parent / "web" / "assets" / "geo
 TEXTO_AUTORIA = "Gerado pelo GeoLume"
 _MARCA_LADO = 8
 _MARCA_MOLDURA = 5  # marca menor no rodapé do quadro "Dados técnicos" das molduras
-# Mapa alto: o quadro central tem ~19 mm livres acima da marca; cada linha extra do nome usa 4 mm.
-_LINHAS_NOME_RETRATO = 3
+_LINHAS_NOME = 3  # modelos do guia: linhas do nome do imóvel no quadro da legenda (4 mm cada)
 _FONTE_AUTORIA = 7
-_MARCADOR_ENCARTE = 2.4  # mm: diâmetro do ponto do imóvel no encarte regional
+_MARCADOR_ENCARTE = 2.4  # mm: lado do retângulo que destaca o imóvel no encarte regional
 # Fonte da geometria nas molduras: versão curta da frase do quadro de coordenadas, para caber no quadro técnico.
 TEXTO_FONTE_MOLDURA = "Fonte: GeoJSON fornecido pelo usuário"
-# Molduras com fonte e autoria no rodapé da tabela, quando o quadro técnico não as comporta (aprovado para cada uma,
-# porque a tabela perde linhas: Quadros mostra até 6; Moderno, inteira até 7 e senão 5).
-_FONTE_NA_TABELA = frozenset({"quadros", "moderno"})
+# Fonte e autoria no rodapé da tabela, porque o quadro técnico não as comporta. A tabela perde linhas: inteira até 7
+# vértices e senão 5.
+_FONTE_NA_TABELA = frozenset({"moderno"})
 # Mapa largo: no rodapé de "Dados do imóvel", que tem altura livre; assim a tabela não perde linhas.
 _FONTE_NO_IMOVEL = frozenset({"largo"})
 # Cabeçalho: título centralizado e responsável abaixo, com logo alinhada à direita, acima do mapa (y = 25).
 _CABECALHO_LARGURA = 222
 _LOGO_POSICAO, _LOGO_TAMANHO = (237, 5), (50, 17)
+# Modelos do guia do cliente: margem de 10 mm e faixa do título com 5% da altura do A4 em pé.
+_MARGEM_GUIA, _FAIXA_GUIA = 10, 14
 _FONTE_MINIMA = 6
 # Zonas da página (mm). Nada passa da margem de 5 mm: a tabela e o aviso param em LIMITE_INFERIOR.
 MARGEM = 5
@@ -97,10 +100,11 @@ _FONTE_QUADRO = 8
 _FONTE_ESCALA = 9
 _FONTE_GRADE = 7
 # Molduras com grade de coordenadas e onde ficam os rótulos (medido em PDF real, sem corte nem colisão).
-# retrato: longitude por fora, embaixo; quadros: embaixo cruzaria a tabela abaixo do mapa, então no topo.
 _MOLDURAS_COM_GRADE = {
-    "retrato": {"latitude_dentro": True},
-    "quadros": {"latitude_dentro": True, "longitude_no_topo": True},
+    # Modelos do guia: rótulos por dentro; as caixas sobre o mapa ficam a 6 mm da borda e não os cobrem.
+    "retrato": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
+    "quadros": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
+    "aberto": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
     # largo: por fora, a latitude passaria da margem e a longitude cruzaria os quadros logo abaixo do mapa.
     "largo": {"latitude_dentro": True, "longitude_no_topo": True},
     # moderno: por fora, a longitude passaria da margem e a latitude ficaria a 0,7 mm da coluna de quadros.
@@ -152,32 +156,38 @@ def _titulo_normalizado(texto: str) -> str:
     return f"{base or 'GeoLume'}{sufixo}".upper()
 
 
-def _faixa_titulo(layout: QgsPrintLayout, texto: str, prancha: Prancha, logo: Path | None, moderna: bool) -> None:
+def _faixa_titulo(
+    layout: QgsPrintLayout, texto: str, prancha: Prancha, logo: Path | None, moderna: bool, guia: bool = False,
+) -> None:
     largura_pagina = layout.pageCollection().page(0).sizeWithUnits().width()
-    esquerda, direita = 8, largura_pagina - 8
+    margem = _MARGEM_GUIA if guia else 8
+    esquerda, direita = margem, largura_pagina - margem
+    # (topo, altura) da faixa, do título e do responsável.
+    faixa_y, titulo_y, responsavel_y = ((10, _FAIXA_GUIA), (10.25, 9), (19.25, 4.5)) if guia else ((6, 18), (7, 9), (17, 5))
     fundo = _VERDE if moderna else "#E8F1EC"
     cor = "#FFFFFF" if moderna else "#17352B"
-    faixa = _label(layout, " ", 1, esquerda, 6, cor)
-    faixa.attemptResize(QgsLayoutSize(direita - esquerda, 18))
+    faixa = _label(layout, " ", 1, esquerda, faixa_y[0], cor)
+    faixa.attemptResize(QgsLayoutSize(direita - esquerda, faixa_y[1]))
     faixa.setBackgroundEnabled(True)
     faixa.setBackgroundColor(QColor(fundo))
     faixa.setId("Faixa do título")
     reserva_logo = _LOGO_TAMANHO[0] + 4 if logo else 0
     centro = largura_pagina / 2
     meia_largura = min(centro - esquerda, direita - reserva_logo - centro)
-    caixa_titulo = (centro - meia_largura, 7, meia_largura * 2, 9)
+    caixa_titulo = (centro - meia_largura, titulo_y[0], meia_largura * 2, titulo_y[1])
     titulo = _titulo_formatado(layout, _titulo_normalizado(texto), caixa_titulo, cor)
     if prancha.responsavel:
         # Nunca maior que o título, que pode ter encolhido para caber ao lado da logo.
         responsavel = _label_ajustado(layout, f"Responsável técnico: {prancha.responsavel}",
                                        min(8, titulo.textFormat().size()),
-                                       caixa_titulo[0], 17, 5, caixa_titulo[2], cor)
+                                       caixa_titulo[0], *responsavel_y, caixa_titulo[2], cor)
         responsavel.setHAlign(Qt.AlignHCenter)
         # O rótulo nasce do tamanho do texto; só na largura do título o alinhamento central tem efeito.
         responsavel.attemptResize(QgsLayoutSize(caixa_titulo[2], responsavel.sizeWithUnits().height()))
         responsavel.setId("Responsável técnico")
     if logo is not None:
-        _logo(layout, logo, (direita - 2 - _LOGO_TAMANHO[0], 6))
+        _logo(layout, logo, (direita - 2 - _LOGO_TAMANHO[0], faixa_y[0] + (1 if guia else 0)),
+              (_LOGO_TAMANHO[0], _FAIXA_GUIA - 2) if guia else _LOGO_TAMANHO)
 
 
 def _formatar(label: QgsLayoutItemLabel, tamanho: float, cor: str | None = None, negrito: bool = False) -> None:
@@ -285,13 +295,16 @@ def _borda(
     layout.addLayoutItem(forma)
 
 
-def _logo(layout: QgsPrintLayout, logo: Path, posicao: tuple[float, float] = _LOGO_POSICAO) -> None:
+def _logo(
+    layout: QgsPrintLayout, logo: Path, posicao: tuple[float, float] = _LOGO_POSICAO,
+    tamanho: tuple[float, float] = _LOGO_TAMANHO,
+) -> None:
     figura = QgsLayoutItemPicture(layout)
     figura.setPicturePath(str(logo), Qgis.PictureFormat.Raster)
     figura.setResizeMode(QgsLayoutItemPicture.ResizeMode.Zoom)  # cabe no quadro sem distorcer
     figura.setPictureAnchor(QgsLayoutItem.ReferencePoint.UpperRight)
     figura.attemptMove(QgsLayoutPoint(*posicao))
-    figura.attemptResize(QgsLayoutSize(*_LOGO_TAMANHO))
+    figura.attemptResize(QgsLayoutSize(*tamanho))
     layout.addLayoutItem(figura)
 
 
@@ -486,45 +499,85 @@ def _rodape_fonte_autoria(layout: QgsPrintLayout, area: Caixa) -> float:
     return topo
 
 
+def _dados_do_imovel(layout: QgsPrintLayout, props: dict[str, object], largura: float, linhas_nome: int) -> list[str]:
+    """Identificação do imóvel. Nome longo quebra em até linhas_nome; além disso, _linhas_no_quadro põe reticências."""
+    nome = quebrar_por_largura(
+        layout, f"Imóvel: {informado(props.get('nome_imovel')) or 'Não informado'}", _FONTE_PROPRIEDADES, largura)
+    if len(nome) > linhas_nome:
+        nome = nome[:linhas_nome - 1] + [" ".join(nome[linhas_nome - 1:])]
+    return [
+        *nome,
+        f"Proprietário: {informado(props.get('proprietario')) or 'Não informado'}",
+        f"Município/UF: {informado(props.get('municipio')) or '—'}/{informado(props.get('uf')) or '—'}",
+        f"Matrícula: {informado(props.get('matricula')) or '—'}",
+        f"Tipo: {informado(props.get('tipo')) or '—'}",
+    ]
+
+
+def _escala_no_quadro(layout: QgsPrintLayout, mapa: QgsLayoutItemMap, x: float, y: float, largura: float) -> None:
+    """Escala numérica e, abaixo, a gráfica; ocupam 14 mm de altura (o item da barra tem mais 2,4 mm de margem vazia)."""
+    _label_ajustado(layout, f"Escala 1:{mapa.scale():,.0f}".replace(",", "."), _FONTE_PROPRIEDADES, x, y, 5, largura)
+    maxima = largura - 15  # sobra para os rótulos externos da barra dentro do quadro
+    _barra_de_escala(layout, mapa, x + 2, y + 3.2, (maxima * 0.45, maxima), segmentos=2, fonte=7)
+
+
+def _montar_moldura_guia(
+    project: QgsProject, layout: QgsPrintLayout, mapa: QgsLayoutItemMap, moldura: Moldura, summary: ParcelSummary,
+    prancha: Prancha,
+) -> None:
+    """Módulos dos modelos 1, 2 e 4 do guia de layout do cliente."""
+    assert moldura.encarte and moldura.legenda and moldura.tecnico
+    compacto = moldura.guia == 4
+    tecnicas = [f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", f"Área: {summary.area_ha:.4f} ha",
+                f"Perímetro: {summary.perimetro_m:.2f} m", f"Vértices: {len(summary.vertices)} (lista no memorial)"]
+    if moldura.guia == 2:  # bloco de coordenadas do módulo inferior
+        lon, lat = summary.centroide_geo
+        tecnicas.insert(1, f"Centroide: {format_gms(lat, 'lat')}  {format_gms(lon, 'lon')}")
+
+    # Encarte regional, com o norte ao lado quando ele não fica sobre o mapa.
+    area = _quadro(layout, moldura, moldura.encarte, "Encarte regional" if moldura.orientacao else "Encarte e norte")
+    faixa_norte = 0 if moldura.orientacao else 22
+    _encarte_regional(project, layout, summary, area, area[2] - faixa_norte)
+    if moldura.orientacao:
+        x, y, largura, altura = moldura.orientacao
+        _retangulo(layout, moldura.orientacao, "#FFFFFF", "#000000")
+        _rosa_dos_ventos(layout, mapa, x + (largura - 13) / 2, y + (altura - 13) / 2, 13, 7)
+    else:
+        x, y, largura, altura = area
+        _rosa_dos_ventos(layout, mapa, x + largura - 17, y + (altura - 9 - 13) / 2, 13, 7)
+
+    # Legenda: com a escala no Compacto; nos outros, com a identificação do imóvel que a amostra representa.
+    x, y, largura, altura = _quadro(layout, moldura, moldura.legenda, "Legenda e escala" if compacto else "Legenda")
+    _amostra(layout, prancha, x, y)
+    if compacto:
+        _escala_no_quadro(layout, mapa, x, y + 8, largura)
+    else:
+        _label(layout, "Dados do imóvel", _FONTE_PROPRIEDADES, x, y + 8)
+        _linhas_no_quadro(layout, (x, y + 13, largura, altura - 13),
+                          _dados_do_imovel(layout, summary.properties, largura, _LINHAS_NOME), passo=4)
+
+    # Metadados, fonte e autoria; a escala vem antes deles nos modelos 1 e 2.
+    area = _quadro(layout, moldura, moldura.tecnico, "Metadados técnicos" if compacto else "Escala e metadados")
+    x, y, largura, altura = area
+    if compacto:
+        linhas, topo = [*_dados_do_imovel(layout, summary.properties, largura, 1), *tecnicas], y
+        # Área e perímetro na mesma linha: dez linhas de 4 mm não deixariam espaço para a marca.
+        linhas[6:8] = [" · ".join(linhas[6:8])]
+    else:
+        _escala_no_quadro(layout, mapa, x, y, largura)
+        _label(layout, "Dados técnicos", _FONTE_PROPRIEDADES, x, y + 15)
+        linhas, topo = tecnicas, y + 19.5
+    _linhas_no_quadro(layout, (x, topo, largura, altura), [*linhas, TEXTO_FONTE_MOLDURA], passo=4)
+    _autoria(layout, x, y + altura, _MARCA_MOLDURA)
+
+
 def _montar_moldura(
     project: QgsProject, layout: QgsPrintLayout, mapa: QgsLayoutItemMap, moldura: Moldura, summary: ParcelSummary, title: str,
     prancha: Prancha, logo: Path | None,
 ) -> None:
-    direita = moldura.pagina[0] - 8
-    largura = direita - 8 - (_LOGO_TAMANHO[0] + 4 if logo else 0)
-    _faixa_titulo(layout, title, prancha, logo, moldura.moderna)
-
-    if moldura.pagina == (210, 297):
-        assert moldura.imovel and moldura.legenda and moldura.encarte
-        central = _quadro(layout, moldura, moldura.imovel, "Dados do imóvel")
-        props = summary.properties
-        # Nome longo quebra em até 3 linhas (o quadro tem altura livre acima da marca); além disso, reticências.
-        nome = quebrar_por_largura(
-            layout, f"Imóvel: {informado(props.get('nome_imovel')) or 'Não informado'}", _FONTE_PROPRIEDADES, central[2])
-        if len(nome) > _LINHAS_NOME_RETRATO:
-            ultima = " ".join(nome[_LINHAS_NOME_RETRATO - 1:])
-            nome = nome[:_LINHAS_NOME_RETRATO - 1] + [ultima]  # _linhas_no_quadro corta esta com reticências
-        linhas_imovel = [
-            *nome,
-            f"Proprietário: {informado(props.get('proprietario')) or 'Não informado'}",
-            f"Município/UF: {informado(props.get('municipio')) or '—'}/{informado(props.get('uf')) or '—'}",
-            f"Matrícula: {informado(props.get('matricula')) or '—'}",
-            f"Tipo: {informado(props.get('tipo')) or '—'}",
-        ]
-        _linhas_no_quadro(layout, central, linhas_imovel, passo=4)
-        tecnico_y = central[1] + len(linhas_imovel) * 4 + 1
-        _label(layout, "Dados técnicos", 8, central[0], tecnico_y)
-        linhas_tecnicas = [f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", f"Área: {summary.area_ha:.4f} ha",
-                           f"Perímetro: {summary.perimetro_m:.2f} m", f"Vértices: {len(summary.vertices)} (lista no memorial)",
-                           TEXTO_FONTE_MOLDURA]
-        _linhas_no_quadro(layout, (central[0], tecnico_y + 5, central[2], 25), linhas_tecnicas, passo=4)
-        _autoria(layout, central[0], central[1] + central[3], _MARCA_MOLDURA)
-        # Coluna da legenda: amostra no topo; norte e escala abaixo, no espaço que sobrava vazio.
-        area = _quadro(layout, moldura, moldura.legenda, "Legenda")
-        _amostra(layout, prancha, area[0], area[1])
-        _label(layout, "Norte e escala", 8, area[0], area[1] + 10)
-        _orientacao_no_quadro(layout, (area[0], area[1] + 15, area[2], area[1] + area[3] - (area[1] + 15)), mapa)
-        _encarte_regional(project, layout, summary, moldura.encarte)
+    _faixa_titulo(layout, title, prancha, logo, moldura.moderna, guia=moldura.guia is not None)
+    if moldura.guia:
+        _montar_moldura_guia(project, layout, mapa, moldura, summary, prancha)
         return
 
     assert moldura.imovel and moldura.tecnico and moldura.legenda and moldura.orientacao
@@ -532,39 +585,36 @@ def _montar_moldura(
     _linhas_no_quadro(layout, imovel, _metadata_lines(summary.properties) or ["Não informados no arquivo."])
     if prancha.legenda in _FONTE_NO_IMOVEL:
         _rodape_fonte_autoria(layout, imovel)
-    vertices = f"Vértices: {len(summary.vertices)}" + ("" if moldura.tabela else " (lista no memorial)")
-    tecnico = _quadro(layout, moldura, moldura.tecnico, "Dados técnicos")
-    linhas = [f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", f"Área: {summary.area_ha:.4f} ha",
-              f"Perímetro: {summary.perimetro_m:.2f} m", vertices]
-    # Fonte e autoria (metadados do guia) só onde cabem abaixo das linhas, com passo de 4 mm: hoje, o Compacto.
-    # A linha nova começa em len(linhas) * 4 mm e tem ~3,75 mm; depois, 1 mm de folga e a marca.
-    rodape = tecnico[3] >= len(linhas) * 4 + 3.75 + 1 + _MARCA_MOLDURA
-    if rodape:
-        linhas.append(TEXTO_FONTE_MOLDURA)
-    _linhas_no_quadro(layout, tecnico, linhas, passo=4 if rodape else 4.5)
-    if rodape:
-        _autoria(layout, tecnico[0], tecnico[1] + tecnico[3], _MARCA_MOLDURA)
+    _linhas_no_quadro(layout, _quadro(layout, moldura, moldura.tecnico, "Dados técnicos"), [
+        f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}", f"Área: {summary.area_ha:.4f} ha",
+        f"Perímetro: {summary.perimetro_m:.2f} m", f"Vértices: {len(summary.vertices)}"])
     area = _quadro(layout, moldura, moldura.legenda, "Legenda")
     _retangulo(layout, (area[0], area[1], 8, 5), "#FFFFFF", None)  # mesma cor do mapa, também em quadro colorido
     _amostra(layout, prancha, area[0], area[1])
     _orientacao_no_quadro(layout, _quadro(layout, moldura, moldura.orientacao, "Norte e escala"), mapa)
     if moldura.tabela:
         area = _quadro(layout, moldura, moldura.tabela, "Tabela de vértices")
-        if not rodape and prancha.legenda in _FONTE_NA_TABELA:
+        if prancha.legenda in _FONTE_NA_TABELA:
             # Quadro técnico baixo: fonte e autoria no rodapé da tabela. A tabela perde a altura reservada e mostra
             # menos linhas, com o aviso; a lista completa fica no memorial.
             area = (*area[:3], _rodape_fonte_autoria(layout, area) - 1 - area[1])
         _tabela_no_quadro(layout, area, summary)
-    if moldura.encarte:
-        _encarte_regional(project, layout, summary, moldura.encarte)
 
 
-def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: ParcelSummary, caixa: Caixa) -> None:
-    """Encarte indicativo do Brasil/UF, baseado na malha IBGE generalizada e atribuída."""
+def _encarte_regional(
+    project: QgsProject, layout: QgsPrintLayout, summary: ParcelSummary, caixa: Caixa, largura_mapa: float,
+) -> None:
+    """Encarte indicativo do Brasil/UF, baseado na malha IBGE generalizada e atribuída.
+
+    O mapa ocupa largura_mapa; as linhas de fonte e limitação, embaixo, usam a largura toda da caixa.
+    """
     x, y, largura, altura = caixa
-    # Fundo branco para impedir que o conteúdo cartográfico subjacente apareça
-    # sob as linhas pequenas de fonte e limitação do encarte.
-    _retangulo(layout, caixa, "#FFFFFF", None)
+    creditos = [quebrar_por_largura(layout, texto, _FONTE_MINIMA, largura) for texto in (
+        "IBGE — Malha Municipal Digital 2025",
+        "CC BY 4.0 · geometria simplificada para encarte",
+        "Localização indicativa — não representa limite cadastral",
+    )]
+    altura_mapa = altura - 3 * sum(map(len, creditos)) - 1
     caminho = Path(__file__).parent / "assets" / "ibge" / "BR_UF_2025.geojson"
     base = QgsVectorLayer(str(caminho), "Unidades da Federação — IBGE 2025", "ogr")
     if not base.isValid():
@@ -577,8 +627,6 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
     camadas = [base]
     extent = base.extent()
     extent.scale(1.06)
-    marcador_simbolo = {"name": "circle", "color": "189,50,49,255", "outline_color": "255,255,255,255",
-                        "outline_width": "0.4", "size": str(_MARCADOR_ENCARTE)}
     if len(uf) == 2 and uf.isalpha():
         destaque = QgsVectorLayer(str(caminho), "UF indicada — IBGE 2025", "ogr")
         destaque.setCrs(QgsCoordinateReferenceSystem("EPSG:4674"))
@@ -587,17 +635,16 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
             "color": "36,132,91,255", "outline_color": "23,83,59,255", "outline_width": "0.25",
         })))
         camadas.insert(0, destaque)
-        # UF menor que o marcador na folha (DF): anel vazado, para o realce não sumir debaixo dele.
-        mm_por_grau = min(largura / extent.width(), (altura - 12) / extent.height())
-        area_uf = destaque.extent()
-        if 0 < min(area_uf.width(), area_uf.height()) * mm_por_grau < _MARCADOR_ENCARTE:
-            marcador_simbolo.update(color="0,0,0,0", outline_color="189,50,49,255")
     marcador = QgsVectorLayer("Point?crs=EPSG:4674", "Centroide indicativo", "memory")
     feicao = QgsFeature(marcador.fields())
     feicao.setGeometry(QgsGeometry.fromPointXY(QgsPointXY(*summary.centroide_geo)))
     marcador.dataProvider().addFeatures([feicao])
     marcador.updateExtents()
-    marcador.setRenderer(QgsSingleSymbolRenderer(QgsMarkerSymbol.createSimple(marcador_simbolo)))
+    marcador.setRenderer(QgsSingleSymbolRenderer(QgsMarkerSymbol.createSimple({
+        # Retângulo vermelho vazado (guia do cliente): a UF realçada aparece dentro dele, mesmo no DF.
+        "name": "square", "color": "0,0,0,0", "outline_color": "189,50,49,255", "outline_width": "0.4",
+        "size": str(_MARCADOR_ENCARTE),
+    })))
     camadas.insert(0, marcador)
     for camada in (base, destaque if len(uf) == 2 and uf.isalpha() else None, marcador):
         if camada is not None:
@@ -609,17 +656,15 @@ def _encarte_regional(project: QgsProject, layout: QgsPrintLayout, summary: Parc
     mapa.setBackgroundEnabled(True)
     mapa.setBackgroundColor(QColor("white"))
     mapa.attemptMove(QgsLayoutPoint(x, y))
-    mapa.attemptResize(QgsLayoutSize(largura, altura - 12))
+    mapa.attemptResize(QgsLayoutSize(largura_mapa, altura_mapa))
     mapa.zoomToExtent(extent)
     mapa.setFrameEnabled(True)
     layout.addLayoutItem(mapa)
-    for indice, texto in enumerate((
-        "IBGE — Malha Municipal Digital 2025",
-        "CC BY 4.0 · geometria simplificada para encarte",
-        "Localização indicativa — não representa limite cadastral",
-    )):
-        rotulo = _label(layout, texto, _FONTE_MINIMA, x, y + altura - 11 + indice * 3)
-        rotulo.attemptResize(QgsLayoutSize(largura, 3))
+    topo = y + altura_mapa + 1
+    for linhas in creditos:
+        rotulo = _label(layout, "\n".join(linhas), _FONTE_MINIMA, x, topo)
+        rotulo.attemptResize(QgsLayoutSize(largura, 3 * len(linhas)))
+        topo += 3 * len(linhas)
 
 
 def _quadro_coordenadas(layout: QgsPrintLayout, summary: ParcelSummary) -> QgsLayoutItemLabel:
@@ -689,15 +734,16 @@ def _rotulos_grade(
 
 def _grade_gms(
     layout: QgsPrintLayout, mapa: QgsLayoutItemMap, latitude_dentro: bool = False, longitude_no_topo: bool = False,
+    contorno: bool = False,
 ) -> None:
     """Grade geográfica SIRGAS 2000 (EPSG:4674) sobre o mapa em UTM: cruzetas discretas e rótulos GMS na moldura.
 
     Os formatos GMS nativos do QGIS usam E/W; os rótulos vêm de format_gms (L/O) por uma expressão gerada aqui,
     só com textos calculados — nada do usuário entra nela.
-    latitude_dentro: rótulos de latitude por dentro da borda esquerda, onde por fora passariam da margem de 5 mm
-    (Mapa alto: mapa em x = 8 mm).
+    latitude_dentro: rótulos de latitude por dentro da borda esquerda, onde por fora passariam da margem.
     longitude_no_topo: rótulos de longitude por dentro da borda de cima, onde embaixo passariam da margem ou
-    cruzariam a tabela posicionada abaixo do mapa (Quadros à direita).
+    cruzariam os quadros abaixo do mapa.
+    contorno: halo branco nos rótulos, para uma cruz da grade junto da borda não riscar o texto.
     """
     e = mapa.extent()
     para_geo = QgsCoordinateTransform(mapa.crs(), QgsCoordinateReferenceSystem("EPSG:4674"),
@@ -735,6 +781,12 @@ def _grade_gms(
     formato = QgsTextFormat()
     formato.setFont(QFont("DejaVu Sans"))
     formato.setSize(_FONTE_GRADE)
+    if contorno:
+        halo = QgsTextBufferSettings()
+        halo.setEnabled(True)
+        halo.setSize(0.8)  # mm (unidade padrão)
+        halo.setColor(QColor("#FFFFFF"))
+        formato.setBuffer(halo)
     grade.setAnnotationTextFormat(formato)
     grade.setAnnotationFrameDistance(1)
     lado, modo = QgsLayoutItemMapGrid.BorderSide, QgsLayoutItemMapGrid.DisplayMode
@@ -839,7 +891,7 @@ _FOLGA_CAIXAS = 2.0
 
 
 def _caixas_sobre_o_mapa(moldura: Moldura) -> list[Caixa]:
-    """Quadros opacos desenhados por cima do mapa; hoje, somente os módulos do Compacto."""
+    """Caixas opacas desenhadas por cima do mapa: módulos do Compacto e norte do Mapa alto."""
     mx, my, mw, mh = moldura.mapa
     caixas = (moldura.imovel, moldura.tecnico, moldura.legenda, moldura.orientacao, moldura.tabela, moldura.encarte)
     return [c for c in caixas if c and c[0] < mx + mw and mx < c[0] + c[2] and c[1] < my + mh and my < c[1] + c[3]]
@@ -848,9 +900,9 @@ def _caixas_sobre_o_mapa(moldura: Moldura) -> list[Caixa]:
 def _enquadrar_na_area_visivel(mapa: QgsLayoutItemMap, geometria: QgsGeometry, moldura: Moldura) -> None:
     """Se o contorno ficaria sob uma caixa opaca, reenquadra o imóvel na maior área livre do mapa.
 
-    Áreas livres: as faixas do mapa à esquerda, à direita, acima e abaixo do conjunto das caixas, a _FOLGA_CAIXAS
-    delas. O imóvel ocupa a que der a maior escala, com a mesma folga de 10% de cada lado e escala legível; o quadro
-    do mapa e o fundo sob as caixas não mudam. Sem contato, o enquadramento no mapa inteiro fica como está.
+    Áreas livres: os retângulos do mapa sem nenhuma caixa, a _FOLGA_CAIXAS delas. O imóvel ocupa o que der a maior
+    escala, com a mesma folga de 10% de cada lado e escala legível; o quadro do mapa e o fundo sob as caixas não
+    mudam. Sem contato, o enquadramento no mapa inteiro fica como está.
     """
     caixas = _caixas_sobre_o_mapa(moldura)
     if not caixas:
@@ -867,15 +919,20 @@ def _enquadrar_na_area_visivel(mapa: QgsLayoutItemMap, geometria: QgsGeometry, m
 
     if not any(geometria.intersects(no_mapa(c)) for c in caixas):
         return
-    ux0, uy0 = min(c[0] for c in caixas) - folga, min(c[1] for c in caixas) - folga
-    ux1, uy1 = max(c[0] + c[2] for c in caixas) + folga, max(c[1] + c[3] for c in caixas) + folga
-    livres = [(mx, my, ux0 - mx, mh), (ux1, my, mx + mw - ux1, mh), (mx, my, mw, uy0 - my), (mx, uy1, mw, my + mh - uy1)]
+    ocupadas = [(c[0] - folga, c[1] - folga, c[0] + c[2] + folga, c[1] + c[3] + folga) for c in caixas]
+    xs = sorted({mx, mx + mw, *(min(max(v, mx), mx + mw) for o in ocupadas for v in (o[0], o[2]))})
+    ys = sorted({my, my + mh, *(min(max(v, my), my + mh) for o in ocupadas for v in (o[1], o[3]))})
     imovel = geometria.boundingBox()
-    candidatos = [(max(imovel.width() * 1.2 / fw, imovel.height() * 1.2 / fh), fx, fy, fw, fh)
-                  for fx, fy, fw, fh in livres if fw > 0 and fh > 0]
+    candidatos = [
+        # Na mesma escala, a área maior: o imóvel fica mais centralizado.
+        (max(imovel.width() * 1.2 / (x1 - x0), imovel.height() * 1.2 / (y1 - y0)), -(x1 - x0) * (y1 - y0),
+         x0, y0, x1 - x0, y1 - y0)
+        for x0, x1 in itertools.combinations(xs, 2) for y0, y1 in itertools.combinations(ys, 2)
+        if all(x1 <= o[0] or o[2] <= x0 or y1 <= o[1] or o[3] <= y0 for o in ocupadas)
+    ]
     if not candidatos:
         raise RuntimeError("moldura sem área livre para o imóvel")  # não ocorre nas molduras atuais
-    k_area, fx, fy, fw, fh = min(candidatos)
+    k_area, _, fx, fy, fw, fh = min(candidatos)
     k = denominador_legivel(k_area * 1000) / 1000  # arredonda a escala para cima: o imóvel continua cabendo
     centro = imovel.center()
     x_min = centro.x() - (fx + fw / 2 - mx) * k

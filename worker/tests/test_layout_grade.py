@@ -237,7 +237,7 @@ def test_grade_gerada_sem_rede(qgis_app, fixtures_dir, tmp_path, sem_rede):
         assert lon and lat
 
 
-# ---- Mapa alto (moldura em pé): latitude por dentro da moldura, longitude por fora ----------
+# ---- Molduras: tamanho real do mapa ----------
 
 
 def _mapa_principal(layout):
@@ -245,62 +245,8 @@ def _mapa_principal(layout):
     return max(_itens(layout, QgsLayoutItemMap), key=lambda m: m.sizeWithUnits().width())
 
 
-@pytest.mark.parametrize(
-    "caso, hemisferio_lat", [("gleba_rural_exemplo", "S"), ("lote_boa_vista", "N"), ("grande", "S")],
-)
-def test_grade_no_mapa_alto_sem_corte_nem_sobreposicao(qgis_app, fixtures_dir, tmp_path, caso, hemisferio_lat):
-    from geolume_worker.molduras import MOLDURAS
-
-    summary = _summary(fixtures_dir, tmp_path, caso)
-    prancha = Prancha(legenda="retrato")
-    projeto, layout = montar_mapa(summary, prancha=prancha)
-    mapa = _mapa_principal(layout)
-    caixa_mapa = _caixa(mapa)
-    assert mapa.grids().size() == 1
-    grade = mapa.grid()
-    Lado, Modo, Posicao = (QgsLayoutItemMapGrid.BorderSide, QgsLayoutItemMapGrid.DisplayMode,
-                           QgsLayoutItemMapGrid.AnnotationPosition)
-    assert grade.crs().authid() == "EPSG:4674"
-    assert grade.style() == QgsLayoutItemMapGrid.GridStyle.Cross
-    # Por fora, a latitude passaria da margem de 5 mm (mapa em x = 8 mm); por dentro, não.
-    assert grade.annotationPosition(Lado.Left) == Posicao.InsideMapFrame
-    assert grade.annotationPosition(Lado.Bottom) == Posicao.OutsideMapFrame
-    assert grade.annotationDisplay(Lado.Left) == Modo.LatitudeOnly
-    assert grade.annotationDisplay(Lado.Bottom) == Modo.LongitudeOnly
-    intervalo = grade.intervalX()
-    lon_min, lon_max, lat_min, lat_max = _extensao_geografica(mapa)
-    del layout, projeto
-
-    pdf = export_map_pdf(summary, tmp_path / "m.pdf", prancha=prancha)
-    assert pdf_verif.paginas(pdf) == 1
-    assert pdf_verif.fora_da_margem(pdf, MARGEM_PT) == []
-    assert pdf_verif.sobrepostas(pdf) == []
-    lon, lat, _ = _rotulos_da_grade(pdf, caixa_mapa, latitude_dentro=True)
-    assert len(lon) >= 2 and len(lat) >= 1, (lon, lat)
-    assert {h.texto for _, h in lon} == {"O"}
-    assert {h.texto for _, h in lat} == {hemisferio_lat}
-    for rotulos, minimo, maximo in ((lon, lon_min, lon_max), (lat, lat_min, lat_max)):
-        for p, h in rotulos:
-            valor = _graus(p.texto, h.texto)
-            assert minimo <= valor <= maximo, (valor, minimo, maximo)
-            assert valor / intervalo == pytest.approx(round(valor / intervalo), abs=1e-6)
-    moldura = MOLDURAS["retrato"]
-    quadros = [(x, y, x + w, y + h) for caixa in
-               (moldura.imovel, moldura.tecnico, moldura.legenda, moldura.orientacao, moldura.encarte)
-               if caixa is not None for x, y, w, h in (caixa,)]
-    for numero, hemisferio in lon + lat:
-        for palavra in (numero, hemisferio):
-            caixa = (palavra.x0 / MM, palavra.y0 / MM, palavra.x1 / MM, palavra.y1 / MM)
-            for quadro in quadros:
-                assert not _intersectam(caixa, quadro), (palavra.texto, caixa, quadro)
-    for numero, hemisferio in lon:
-        assert numero.y1 / MM < moldura.imovel[1], numero  # abaixo do mapa e acima do rodapé
-    texto = " ".join(pdf_verif.texto(pdf).split())
-    assert "Fonte: GeoJSON fornecido pelo usuário" in texto and "Gerado pelo GeoLume" in texto
-
-
 def test_rotulos_usam_o_tamanho_real_do_mapa(qgis_app, fixtures_dir, tmp_path):
-    """Uma latitude a pouco mais de meio rótulo do topo cabe no Mapa alto (178 mm de altura).
+    """Uma latitude a pouco mais de meio rótulo do topo cabe no Mapa alto (202 mm de altura).
 
     Medida com a altura do mapa dos layouts originais (122 mm), a mesma posição relativa ficaria a menos de meio
     rótulo do topo e o rótulo seria descartado.
@@ -324,7 +270,7 @@ def test_rotulos_usam_o_tamanho_real_do_mapa(qgis_app, fixtures_dir, tmp_path):
     centro = para_geo.transform(e.center())
     latitude = round(centro.y() / intervalo) * intervalo
     meio = medir(layout, format_gms(latitude, "lat", 0), _FONTE_GRADE)[0] / 2 + 1
-    distancia_do_topo = meio * 1.2  # cabe com 178 mm; com 122 mm viraria meio * 1.2 * 122/178 < meio
+    distancia_do_topo = meio * 1.2  # cabe com 202 mm; com 122 mm viraria meio * 1.2 * 122/202 < meio
     y_linha = para_mapa.transform(QgsPointXY(centro.x(), latitude)).y()
     topo = y_linha + e.height() * distancia_do_topo / altura_mm
     mapa.setExtent(QgsRectangle(e.xMinimum(), topo - e.height(), e.xMaximum(), topo))
@@ -334,20 +280,19 @@ def test_rotulos_usam_o_tamanho_real_do_mapa(qgis_app, fixtures_dir, tmp_path):
     del layout, projeto
 
 
-# ---- Quadros à direita: latitude por dentro à esquerda, longitude por dentro no topo ---------
-# Embaixo não cabe: por fora passaria da margem de 5 mm; por dentro cruzaria a tabela abaixo do mapa.
+# ---- Molduras: latitude por dentro à esquerda, longitude por dentro no topo ---------
 
 
 @pytest.mark.parametrize(
     "caso, hemisferio_lat",
     [("gleba_rural_exemplo", "S"), ("lote_boa_vista", "N"), ("grande", "S"), ("30_vertices", "S")],
 )
-@pytest.mark.parametrize("legenda", ["quadros", "largo", "moderno"])
+@pytest.mark.parametrize("legenda", ["quadros", "largo", "moderno", "retrato", "aberto"])
 def test_grade_com_longitude_no_topo_sem_corte_nem_sobreposicao(
     qgis_app, fixtures_dir, tmp_path, caso, hemisferio_lat, legenda,
 ):
-    """Quadros à direita, Mapa largo e Moderno: embaixo, a longitude por fora passaria da margem ou cruzaria os
-    quadros (em Quadros, por dentro cruzaria a tabela abaixo do mapa); vai por dentro do topo, e a latitude por dentro da esquerda."""
+    """Nas molduras, a longitude vai por dentro do topo e a latitude por dentro da esquerda: por fora passariam da
+    margem ou cruzariam os quadros. No Compacto e no Mapa alto, nenhuma caixa sobre o mapa cobre um rótulo."""
     from geolume_worker.molduras import MOLDURAS
 
     if caso == "30_vertices":
@@ -392,7 +337,7 @@ def test_grade_com_longitude_no_topo_sem_corte_nem_sobreposicao(
             assert valor / intervalo == pytest.approx(round(valor / intervalo), abs=1e-6)
     moldura = MOLDURAS[legenda]
     caixas = (moldura.imovel, moldura.tecnico, moldura.legenda, moldura.orientacao, moldura.tabela, moldura.encarte)
-    quadros = [(x, y, x + w, y + h) for x, y, w, h in (c for c in caixas if c)]  # Mapa largo não tem encarte
+    quadros = [(x, y, x + w, y + h) for x, y, w, h in (c for c in caixas if c)]
     for numero, hemisferio in lon + lat:
         for palavra in (numero, hemisferio):
             caixa = (palavra.x0 / MM, palavra.y0 / MM, palavra.x1 / MM, palavra.y1 / MM)
@@ -523,7 +468,7 @@ def test_grade_nao_encosta_no_texto_de_atribuicao_do_encarte(qgis_app, fixtures_
     x, y, largura, altura = MOLDURAS["quadros"].encarte
     todas = [(p.x0 / MM, p.y0 / MM, p.x1 / MM, p.y1 / MM, p.texto) for p in pdf_verif.palavras(pdf)]
     atribuicao = [w for w in todas if w[4] in _ATRIBUICAO and x <= w[0] and w[2] <= x + largura
-                  and y + altura - 12 <= w[1] <= y + altura]
+                  and y <= w[1] <= y + altura]
     assert len(atribuicao) >= 15, atribuicao  # as 3 linhas estão lá
     subprocess.run(["pdftoppm", "-r", str(dpi), "-png", "-singlefile", str(pdf), str(tmp_path / "pagina")], check=True)
     imagem = Image.open(tmp_path / "pagina.png").convert("L")
@@ -537,3 +482,16 @@ def test_grade_nao_encosta_no_texto_de_atribuicao_do_encarte(qgis_app, fixtures_
                 if not any(p0 - folga <= xm <= p2 + folga and p1 - folga <= ym <= p3 + folga for p0, p1, p2, p3, _ in todas):
                     intrusos.add((round(xm, 1), round(ym, 1)))
     assert sorted(intrusos) == [], sorted(intrusos)[:10]
+
+
+@pytest.mark.parametrize("legenda,contorno", [
+    ("retrato", True), ("quadros", True), ("aberto", True), ("largo", False), ("moderno", False)])
+def test_rotulos_da_grade_dos_modelos_do_guia_tem_contorno_branco(qgis_app, fixtures_dir, tmp_path, legenda, contorno):
+    """Por dentro do mapa, uma cruz junto da borda riscaria o rótulo (Mapa alto, meridiano a ~4 mm da borda)."""
+    _, layout = montar_mapa(_summary(fixtures_dir, tmp_path, "gleba_rural_exemplo"), prancha=Prancha(legenda=legenda))
+    [grade] = _mapa_principal(layout).grids().asList()
+    formato = grade.annotationTextFormat()  # manter a referência: o buffer() de um temporário é inválido no PyQGIS
+    borda = formato.buffer()
+    assert borda.enabled() is contorno
+    if contorno:
+        assert borda.color().name() == "#ffffff" and borda.size() == 0.8

@@ -44,7 +44,7 @@ export function createMapView(
   let view = viewPadrao();
   let baseEscolhida = false; // o usuário trocou o mapa-base: catálogo novo não passa por cima
   let tilesFailed = false;
-  let reserva = 0; // fração de baixo do mapa coberta pelos quadros do modelo (Compacto)
+  let reserva = null; // margens do mapa (0–1) até a área sem quadros do modelo em cima (margensLivres)
   let enquadrado = false; // ninguém mexeu no mapa desde o último enquadramento
 
   // Arrastar, clicar no zoom, rolar ou usar o teclado: a partir daí a posição é do usuário.
@@ -103,12 +103,21 @@ export function createMapView(
     onZoom(null);
   }
 
-  const alturaReservada = () => Math.round((container.clientHeight || 0) * reserva);
+  /** Margens reservadas em px. */
+  const reservado = () => {
+    const [w, h] = [container.clientWidth || 0, container.clientHeight || 0];
+    return {
+      cima: Math.round(h * reserva.cima), baixo: Math.round(h * reserva.baixo),
+      esquerda: Math.round(w * reserva.esquerda), direita: Math.round(w * reserva.direita),
+    };
+  };
 
   function enquadrar(opcoes = {}) {
-    const margem = reserva
-      ? { paddingTopLeft: [24, 24], paddingBottomRight: [24, 24 + alturaReservada()] }
-      : { padding: [24, 24] };
+    let margem = { padding: [24, 24] };
+    if (reserva) {
+      const r = reservado();
+      margem = { paddingTopLeft: [24 + r.esquerda, 24 + r.cima], paddingBottomRight: [24 + r.direita, 24 + r.baixo] };
+    }
     map.fitBounds(bounds, { ...margem, maxZoom: 18, ...opcoes });
     enquadrado = true;
   }
@@ -153,7 +162,8 @@ export function createMapView(
         bounds = nextBounds;
         applyPolygon();
         map.invalidateSize();
-        enquadrar();
+        // Sem animação: um redimensionamento no meio dela deixaria o polígono fora da vista.
+        enquadrar({ animate: false });
         if (map.getZoom) onZoom(map.getZoom()); // mesmo nível de antes não dispara zoomend
       } catch {
         discard(); // a tela segue sem mapa, como se o Leaflet não tivesse carregado
@@ -216,8 +226,9 @@ export function createMapView(
       if (!pronto()) return false;
       const [[sul, oeste], [norte, leste]] = bounds;
       const meio = [(sul + norte) / 2, (oeste + leste) / 2];
-      // Com quadros sobre o mapa, o meio é o da área livre acima deles.
-      map.panTo(reserva ? map.unproject(map.project(meio).add([0, alturaReservada() / 2])) : meio);
+      // Com quadros sobre o mapa, o meio é o da área livre.
+      const r = reserva && reservado();
+      map.panTo(r ? map.unproject(map.project(meio).add([(r.direita - r.esquerda) / 2, (r.baixo - r.cima) / 2])) : meio);
       enquadrado = false;
       return true;
     },
@@ -231,10 +242,10 @@ export function createMapView(
       return true;
     },
 
-    /** Parte de baixo do mapa coberta pelos quadros (0–1): o enquadramento usa só a área livre. */
-    setReserva(fracao) {
-      if (fracao === reserva) return;
-      reserva = fracao;
+    /** Margens até a área sem quadros em cima (margensLivres) ou null: o enquadramento usa só essa área. */
+    setReserva(margens) {
+      if (JSON.stringify(margens) === JSON.stringify(reserva)) return;
+      reserva = margens;
       this.resize();
     },
 

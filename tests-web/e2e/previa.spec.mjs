@@ -153,20 +153,26 @@ for (const comLogo of [false, true]) {
   });
 }
 
-test("Compacto: o polígono fica inteiro acima dos quadros, ao trocar de modelo, enquadrar e centralizar", async ({ page }) => {
+test("Compacto e Mapa alto: o polígono fica inteiro fora dos quadros sobre o mapa, ao trocar de modelo, enquadrar e centralizar", async ({ page }) => {
   await abrir(page);
   for (const arquivo of ["gleba_rural_exemplo.geojson", ...IMOVEIS]) {
     await escolherLayout(page, "largo");
     await page.getByTestId("upload-input").setInputFiles(fixture(arquivo));
     await expect(polygon(page)).toHaveCount(1);
-    await escolherLayout(page, "aberto");
-    for (const botao of [null, "polygon-fit", "map-center"]) {
-      if (botao) await page.getByTestId(botao).click();
-      await page.waitForTimeout(500); // fim da animação
-      const m = await medir(page);
-      const rotulo = `${arquivo}/${botao}`;
-      expect(m.poligono.y, rotulo).toBeGreaterThanOrEqual(m.mapa.y);
-      expect(m.poligono.y + m.poligono.h, rotulo).toBeLessThanOrEqual(Math.min(...m.quadros.map((q) => q.y)));
+    for (const valor of ["aberto", "retrato"]) {
+      await escolherLayout(page, valor);
+      for (const botao of [null, "polygon-fit", "map-center"]) {
+        if (botao) await page.getByTestId(botao).click();
+        await page.waitForTimeout(500); // fim da animação
+        const m = await medir(page);
+        const rotulo = `${arquivo}/${valor}/${botao}`;
+        const p = m.poligono;
+        expect(p.x, rotulo).toBeGreaterThanOrEqual(m.mapa.x);
+        expect(p.y, rotulo).toBeGreaterThanOrEqual(m.mapa.y);
+        for (const q of m.quadros) {
+          expect(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y, `${rotulo}/${q.nome}`).toBe(true);
+        }
+      }
     }
   }
 });

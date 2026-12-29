@@ -443,7 +443,7 @@ function rotulo(lista, frase) {
   return i < 0 ? null : lista[i];
 }
 
-const TITULOS = { imovel: "Dados do imóvel", tecnico: "Dados técnicos", legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices" };
+const TITULOS = { imovel: "Dados do imóvel", tecnico: "Dados técnicos", legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices", encarte: "Encarte regional" };
 
 test("os oito modelos: cada envio assíncrono gera o mapa.pdf do próprio modelo", async ({ page }) => {
   test.setTimeout(600_000);
@@ -481,7 +481,7 @@ test("os oito modelos: cada envio assíncrono gera o mapa.pdf do próprio modelo
     const lista = palavras(pdf);
     const texto = lista.map((p) => p.texto).join(" ");
     expect(texto, valor).toContain("Sítio Boa Vista");
-    // Tabela de vértices: em todos, menos no Compacto, que manda a lista para o memorial.
+    // Tabela de vértices: nos modelos do guia do cliente a lista fica só no memorial.
     expect(Boolean(rotulo(lista, "Tabela de vértices")), valor).toBe(Boolean(quadros.tabela));
     if (!quadros.tabela) expect(texto, valor).toContain("(lista no memorial)");
 
@@ -493,12 +493,13 @@ test("os oito modelos: cada envio assíncrono gera o mapa.pdf do próprio modelo
       else expect(legenda.x, valor).toBeCloseTo({ lateral: 218, inferior: 120 }[valor], 0);
     } else {
       // Molduras: cada título de quadro onde a miniatura (LAYOUTS, o mesmo da tela) diz que ele está.
-      for (const [nome, caixa] of Object.entries(quadros)) {
-        if (!caixa) continue;
-        const achado = rotulo(lista, TITULOS[nome]);
-        expect(achado, `${valor}: ${TITULOS[nome]}`).not.toBeNull();
-        expect(Math.abs(achado.x - (caixa[0] + 2)), `${valor}: x de ${TITULOS[nome]}`).toBeLessThan(1.5);
-        expect(Math.abs(achado.y - (caixa[1] + 1.5)), `${valor}: y de ${TITULOS[nome]}`).toBeLessThan(2.5);
+      for (const [nome, caixa] of Object.entries({ ...quadros, encarte: layout.encarte })) {
+        const titulo = layout.titulos?.[nome] ?? TITULOS[nome];
+        if (!caixa || titulo === "N") continue; // norte do Mapa alto: só a rosa, sem título
+        const achado = rotulo(lista, titulo);
+        expect(achado, `${valor}: ${titulo}`).not.toBeNull();
+        expect(Math.abs(achado.x - (caixa[0] + 2)), `${valor}: x de ${titulo}`).toBeLessThan(1.5);
+        expect(Math.abs(achado.y - (caixa[1] + 1.5)), `${valor}: y de ${titulo}`).toBeLessThan(2.5);
       }
     }
     // Faixa verde do Moderno: só nele o topo da folha sai pintado.

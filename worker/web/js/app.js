@@ -31,7 +31,7 @@ import {
   pranchaFields,
   pranchaTitle,
   polygonStyle,
-  reservaInferior,
+  margensLivres,
   resumoEnvio,
   validateLogo,
   validatePrancha,
@@ -410,7 +410,7 @@ function showEnvio() {
   // A folha segue o que está na tela: o job aberto usa o layout dele; sem job, o escolhido em Modelos.
   const daFolha = vendoJob() ? layoutDe(state.job?.prancha?.legenda) : layout;
   renderFormato(document, daFolha);
-  mapView.setReserva(reservaInferior(daFolha));
+  mapView.setReserva(margensLivres(daFolha));
   renderRascunho(layout);
   showDocumento();
 }

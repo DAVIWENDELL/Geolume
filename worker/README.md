@@ -165,21 +165,23 @@ Layouts da prancha (mapa.pdf):
   põe a legenda abaixo do mapa, ao lado da tabela. As fontes não diminuem.
 - Molduras (`geolume_worker/molduras.py`), também no campo `legenda`: `quadros`
   (Quadros à direita), `largo` (Mapa largo), `aberto` (Compacto, mapa quase na folha
-  inteira com módulos informativos sobrepostos; sem tabela, os vértices ficam só no memorial), `retrato` (Mapa alto, A4 retrato) e `moderno`
+  inteira com módulos nos cantos), `retrato` (Mapa alto, A4 retrato; como `quadros` e `aberto`, sem tabela: os vértices ficam só no memorial) e `moderno`
   (Moderno, com faixa verde no título). Todas têm legenda e escala numérica,
   arredondada para cima com dois algarismos. A barra de escala reduz o número de
   segmentos quando os números não cabem entre as marcas (mínimo de 1,5 mm entre eles). Em coluna estreita a tabela traz só E e N;
   azimute e distância ficam no memorial.
-- No Compacto (`aberto`), o backend reenquadra a geometria na maior área livre
-  quando os módulos opacos cobririam o contorno do imóvel. O reenquadramento
-  preserva margem e legibilidade da escala; por isso, a escala pode ficar menor.
-  Em Quadros à direita (`quadros`), o encarte regional fica na coluna lateral e a
-  tabela de vértices ocupa a faixa inferior, abaixo do mapa, sem sobrepor a geometria.
+- `retrato`, `quadros` e `aberto` seguem os Modelos 1, 2 e 4 do guia do cliente (campo `guia` em `molduras.py`): margem
+  de 10 mm e montagem em `_montar_moldura_guia`. Mudança neles se compara com o guia; ver
+  `docs/signoff/2026-12-29-modelos-do-guia.md`. As outras molduras têm design próprio.
+- No Compacto (`aberto`) e no Mapa alto (`retrato`, por causa do norte), o backend reenquadra a geometria na área livre
+  de maior escala quando uma caixa opaca cobriria o contorno do imóvel; por isso, a escala pode ficar menor.
   `tests/test_enquadramento_visivel.py` verifica o contorno nos PDFs renderizados a 300 dpi.
-- Fonte da geometria e marca "Gerado pelo GeoLume" saem nos oito layouts. Nas molduras: `retrato` no
-  painel central, `quadros` e `moderno` no rodapé da tabela, `largo` no rodapé de "Dados do imóvel" e
-  `aberto` em "Dados técnicos".
-- Encarte regional, apenas nas molduras `retrato` (Mapa alto) e `quadros` (Quadros à direita): Brasil e UF destacada a partir da malha IBGE 2025 generalizada, marcador no centroide indicativo (ponto; anel vazado quando a UF é menor que ele na folha, como o DF) e atribuição/limitação impressas no próprio encarte. A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa limite cadastral.
+- Fonte da geometria e marca "Gerado pelo GeoLume" saem nos oito layouts. Nas molduras: `retrato`, `quadros` e `aberto`
+  no quadro de metadados, `moderno` no rodapé da tabela e `largo` no rodapé de "Dados do imóvel".
+- Encarte regional nas molduras `retrato`, `quadros` e `aberto`: Brasil e UF destacada a partir da malha IBGE 2025
+  generalizada, retângulo vermelho vazado no centroide indicativo e atribuição/limitação impressas no próprio encarte.
+  A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa
+  limite cadastral.
 - Título longo: quebra em duas linhas quando assim a fonte fica maior; o responsável técnico nunca sai maior que o título.
 - Tabela de vértices: colunas alinhadas pela largura dos algarismos na DejaVu Sans, proporcional. Entram só as linhas que cabem (medidas com a fonte real);
   se sobrar vértice, a tabela termina com "Exibidos K de M vértices. Demais
