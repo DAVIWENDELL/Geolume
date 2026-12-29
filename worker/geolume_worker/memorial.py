@@ -14,7 +14,7 @@ from qgis.core import (
 )
 from qgis.PyQt.QtGui import QFont
 
-from geolume_worker.medida import linhas_que_cabem, quebrar_por_largura
+from geolume_worker.medida import linha_do_vertice, linhas_que_cabem, quebrar_por_largura
 from geolume_worker.processing import ParcelSummary
 from geolume_worker.texto import informado, texto_literal
 
@@ -155,11 +155,7 @@ def _percurso(summary: ParcelSummary) -> str:
 
 
 def _linhas_tabela(summary: ParcelSummary) -> list[str]:
-    return [
-        f"{vertice.id:<8} {vertice.e:>12.2f} {vertice.n:>14.2f} "
-        f"{vertice.azimute:>14} {vertice.distancia_m:>14.2f}"
-        for vertice in summary.vertices
-    ]
+    return [linha_do_vertice(vertice, 5, 5) for vertice in summary.vertices]
 
 
 def montar_memorial(summary: ParcelSummary) -> tuple[QgsProject, QgsPrintLayout]:

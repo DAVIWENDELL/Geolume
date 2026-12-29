@@ -39,8 +39,15 @@ from qgis.PyQt.QtCore import Qt
 from qgis.PyQt.QtGui import QColor, QFont
 
 from geolume_worker.camadas import alfa8, estilo_por_id
-from geolume_worker.geometry import Vertex, denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
-from geolume_worker.medida import cortar_para_caber, linhas_que_cabem, medir, quebrar_por_largura
+from geolume_worker.geometry import denominador_legivel, format_gms, formatar_escala, fuso_utm, intervalo_grade
+from geolume_worker.medida import (
+    coordenadas_do_vertice,
+    cortar_para_caber,
+    linha_do_vertice,
+    linhas_que_cabem,
+    medir,
+    quebrar_por_largura,
+)
 from geolume_worker.molduras import MOLDURAS, Caixa, Moldura
 from geolume_worker.prancha import Prancha
 from geolume_worker.processing import ParcelSummary
@@ -311,27 +318,12 @@ _CABECALHO_TABELA = [
 ]
 
 
-def _recuo(texto: str, caracteres: int) -> str:
-    """Espaços que completam o texto: na DejaVu Sans, proporcional, um algarismo tem a largura de dois espaços."""
-    return "  " * (caracteres - len(texto))
-
-
-def _colunas(vertice: Vertex, recuo_n: int) -> str:
-    """Vértice, E e N; as larguras cobrem até V9999 e coordenadas UTM com sete algarismos no N."""
-    e, n = f"{vertice.e:.2f}", f"{vertice.n:.2f}"
-    return f"{vertice.id}{_recuo(vertice.id, 5)}    {_recuo(e, 9)}{e}{' ' * recuo_n}{_recuo(n, 10)}{n}"
-
-
 def _linhas_tabela(summary: ParcelSummary) -> list[str]:
-    linhas = []
-    for vertice in summary.vertices:
-        azimute, distancia = str(vertice.azimute), f"{vertice.distancia_m:.2f}"
-        linhas.append(f"{_colunas(vertice, 3)}     {_recuo(azimute, 10)}{azimute} {_recuo(distancia, 8)}{distancia}")
-    return linhas
+    return [linha_do_vertice(vertice, 3, 1) for vertice in summary.vertices]
 
 
 def _linhas_tabela_estreita(summary: ParcelSummary) -> list[str]:
-    return [_colunas(vertice, 5) for vertice in summary.vertices]
+    return [coordenadas_do_vertice(vertice, 5) for vertice in summary.vertices]
 
 
 def _aviso_tabela(exibidas: int, total: int) -> str:

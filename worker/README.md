@@ -192,6 +192,7 @@ Layouts da prancha (mapa.pdf):
 
 Memorial paginado (memorial.pdf):
 
+- Quadro de vértices: colunas alinhadas pela mesma função da tabela do mapa (`linha_do_vertice`, em `medida.py`).
 - A4 retrato, área útil 18–192 × 15–260 mm; toda página tem o rodapé "Documento
   preliminar gerado automaticamente pelo Geolume.". Memorial pequeno (6 vértices)
   mantém as posições de antes.

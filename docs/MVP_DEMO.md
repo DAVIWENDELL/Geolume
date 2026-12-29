@@ -42,7 +42,7 @@ Use somente arquivos fictícios nessa demonstração. Não inclua dados pessoais
 
 ## Evidência técnica desta versão
 
-- Worker/PyQGIS: 1.900 testes aprovados e 2 ignorados (2026-12-28).
+- Worker/PyQGIS: 1.903 testes aprovados e 2 ignorados (2026-12-28).
 - Testes unitários da interface: 285 aprovados (2026-12-28).
 - Testes E2E da interface: 311 aprovados, 11 ignorados e nenhuma falha na suíte completa, rodada em duas partes (2026-12-28). Dois dos ignorados são o teste de autenticação sobre acesso a jobs legados (desktop e celular): o banco local não tinha jobs legados, então essa regra não foi verificada nesta rodada.
 - Integração com PostgreSQL real: 5 testes aprovados, com usuário/job temporários removidos ao final.

@@ -7,6 +7,7 @@ nunca entra no layout.
 from qgis.core import QgsLayoutItemLabel, QgsPrintLayout, QgsTextFormat
 from qgis.PyQt.QtGui import QFont
 
+from geolume_worker.geometry import Vertex
 from geolume_worker.texto import texto_literal
 
 RETICENCIAS = "…"
@@ -91,3 +92,21 @@ def linhas_que_cabem(
         else:
             alto = meio - 1
     return baixo
+
+
+def _recuo(texto: str, caracteres: int) -> str:
+    """Espaços que completam o texto: na DejaVu Sans, proporcional, um algarismo tem a largura de dois espaços."""
+    return "  " * (caracteres - len(texto))
+
+
+def coordenadas_do_vertice(vertice: Vertex, espacos_n: int) -> str:
+    """Vértice, E e N alinhados; as larguras cobrem até V9999 e coordenadas UTM com sete algarismos no N."""
+    e, n = f"{vertice.e:.2f}", f"{vertice.n:.2f}"
+    return f"{vertice.id}{_recuo(vertice.id, 5)}    {_recuo(e, 9)}{e}{' ' * espacos_n}{_recuo(n, 10)}{n}"
+
+
+def linha_do_vertice(vertice: Vertex, espacos_n: int, espacos_distancia: int) -> str:
+    """Linha completa das tabelas do mapa e do memorial, com azimute e distância também alinhados à direita."""
+    distancia = f"{vertice.distancia_m:.2f}"
+    return (f"{coordenadas_do_vertice(vertice, espacos_n)}     {_recuo(vertice.azimute, 10)}{vertice.azimute}"
+            f"{' ' * espacos_distancia}{_recuo(distancia, 8)}{distancia}")

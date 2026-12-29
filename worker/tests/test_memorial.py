@@ -194,3 +194,23 @@ def test_descricao_cita_coordenadas_de_cada_vertice(qgis_app, fixtures_dir, tmp_
     junto = "".join(pdf_verif.texto(pdf).split())
     for v in summary.vertices[1:]:
         assert "".join(f"vértice {v.id}, de coordenadas N {v.n:.2f} m e E {v.e:.2f} m;".split()) in junto
+
+
+@pytest.mark.parametrize("n", (6, 30, 120))
+def test_colunas_do_quadro_de_vertices_alinhadas_no_pdf(qgis_app, tmp_path, n):
+    """V1, V10 e V100, azimutes de 1 a 3 algarismos: cada coluna termina no mesmo x em todas as páginas."""
+    summary = _summary(tmp_path, n)
+    palavras = pdf_verif.palavras(export_memorial_pdf(summary, tmp_path / "memorial.pdf"))
+    linhas = []
+    for vertice in summary.vertices:
+        esperada = [f"{vertice.e:.2f}", f"{vertice.n:.2f}", vertice.azimute, f"{vertice.distancia_m:.2f}"]
+        # O id também aparece na descrição perimetral: a linha do quadro é a que traz os quatro valores em seguida.
+        candidatas = [
+            sorted((p for p in palavras if p.pagina == rotulo.pagina and abs(p.y0 - rotulo.y0) < 1 and p.x0 > rotulo.x0),
+                   key=lambda p: p.x0)
+            for rotulo in palavras if rotulo.texto == vertice.id
+        ]
+        linhas += [linha for linha in candidatas if [p.texto for p in linha] == esperada]
+    assert len(linhas) == n
+    for coluna in zip(*linhas, strict=True):
+        assert max(p.x1 for p in coluna) - min(p.x1 for p in coluna) < 0.5, [p.texto for p in coluna]
