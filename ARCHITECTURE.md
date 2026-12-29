@@ -39,6 +39,8 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 ### Processamento geoespacial
 
 - `geolume_worker/input_loader.py`: carrega e valida GeoJSON.
+- `geolume_worker/periodo.py`: leitura e validação da cobertura de cada ano do Comparativo.
+- `geolume_worker/cobertura.py`: classes, cores e legenda única dos dois anos, espelhadas em `web/js/cobertura.js` e conferidas por `tests/fixtures/classes_cobertura.json`.
 - `geolume_worker/geometry.py`: regras geométricas puras, UTM e tabela de vértices.
 - `geolume_worker/processing.py`: processamento e resumo da parcela.
 - `geolume_worker/qgis_session.py`: inicialização/finalização controlada do QGIS.
@@ -71,6 +73,7 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 - Volume PostgreSQL: `geolume-postgis`.
 - A API e o Celery podem inicializar o esquema no mesmo arranque. `init_db` serializa o DDL e os backfills com um lock transacional do PostgreSQL, liberado somente no commit ou rollback.
 - `/saida/inputs/`: entradas de uploads assíncronos.
+- `/saida/periodos/{job_id}-inicial.geojson` e `-final.geojson`: coberturas do Comparativo. Seguem o GeoJSON do job: mesmas regras de remoção e de retenção.
 - `/saida/<job_id>/` e estruturas de jobs existentes: artefatos gerados.
 - Artefatos públicos do job concluído: `mapa.pdf`, `memorial.pdf`, `resultado.json`.
 - A API resolve e valida caminhos antes de servir arquivos; caminhos internos não são retornados ao cliente.
@@ -82,7 +85,15 @@ A API publica somente `127.0.0.1:8000` no Compose de desenvolvimento. `/health` 
 - Sem furos, sem múltiplas feições e sem múltiplas partes.
 - Limite de 10 MB e até 5.000 vértices.
 - Cobertura UTM SIRGAS 2000 suportada: fusos 17N–22N e 18S–25S, conferida em cada vértice (não só no centroide). Latitude fora de -90°..90° ou longitude fora de -180°..180° sai como `coordenada_invalida`. Polígono válido em graus pode ficar sem vértices suficientes: depois da reprojeção para UTM, `geometry.vertex_table` arredonda E e N a três casas decimais e deduplica os pontos consecutivos que ficam iguais depois do arredondamento, além do ponto de fechamento igual ao primeiro; se restarem menos de 3 vértices, `processing.process` recusa com `poligono_muito_pequeno` (código público), antes de criar a pasta do job. Não é uma regra de distância: pontos a menos de 1 mm que arredondam para valores diferentes continuam distintos, e pontos não consecutivos não são comparados.
-- Upload assíncrono total: 12 MB, incluindo logo de até 2 MB.
+- Upload assíncrono total: 12 MB, incluindo logo de até 2 MB e, no Comparativo, os dois arquivos de período.
+
+### Comparativo de dois anos (`legenda=comparativo`)
+
+- Além do GeoJSON do imóvel, `POST /jobs/async` exige `ano_inicial` e `ano_final` (quatro dígitos, 1900 a 2100, inicial menor que final) e os arquivos `periodo_inicial` e `periodo_final`. Nos outros layouts esses campos são ignorados e nada é gravado.
+- Cada período é uma `FeatureCollection` de `Polygon` ou `MultiPolygon` (furos aceitos), com a propriedade `classe` em texto de até 60 caracteres, em EPSG:4326 ou EPSG:4674. Até 10 MB, 2.000 feições e 50.000 vértices por arquivo, e 10 classes somando os dois. Os dois precisam alcançar o imóvel (`periodo_fora_do_imovel`).
+- A API confere anos, presença, extensão e tamanho; o conteúdo é validado no worker, e o erro diz o ano e a feição.
+- `GET /jobs/{task_id}/periodos/{inicial|final}` devolve o arquivo enviado, com o mesmo acesso do job.
+- A comparação é só visual: `resultado.json` e `memorial.pdf` tratam apenas do limite do imóvel.
 
 ## Contratos de saída
 
@@ -115,7 +126,7 @@ Regressão coberta em `worker/tests/test_contrato_artefatos.py`, com a gleba fic
 
 ## Limitações atuais
 
-O fluxo é orientado a um polígono GeoJSON. KML/Shapefile, dados de clientes, autenticação expandida, concorrência maior, APIs comerciais de mapas/satélite e produção são etapas posteriores, não devem ser presumidos como implementados.
+O fluxo é orientado a um polígono GeoJSON; só o Comparativo aceita várias áreas, nos arquivos dos dois anos. KML/Shapefile, dados de clientes, autenticação expandida, concorrência maior, APIs comerciais de mapas/satélite e produção são etapas posteriores, não devem ser presumidos como implementados.
 
 Limitações conhecidas, verificadas no QA de 2026-10-09:
 

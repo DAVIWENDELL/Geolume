@@ -14,7 +14,8 @@ from geolume_worker.input_loader import load_input
 from geolume_worker.layout import export_map_pdf
 from geolume_worker.memorial import export_memorial_pdf
 from geolume_worker.metrics import PhaseTimer, current_rss_mb, peak_rss_mb
-from geolume_worker.prancha import caminho_logo, conferir_logo_normalizada, validar_prancha
+from geolume_worker.periodo import carregar_periodo, comparar_periodos
+from geolume_worker.prancha import COMPARATIVO, caminho_logo, caminhos_periodos, conferir_logo_normalizada, validar_prancha
 from geolume_worker.processing import process
 from geolume_worker.qgis_session import is_qgis_initialized
 
@@ -37,7 +38,8 @@ class JobResult:
 def run_job(
     input_path: Path, output_dir: Path, job_id: str | None = None, prancha: dict | None = None
 ) -> JobResult:
-    """`prancha` só muda o mapa.pdf; sem ela (jobs antigos) a prancha é a padrão."""
+    """`prancha` só muda o mapa.pdf; sem ela (jobs antigos) a prancha é a padrão. No Comparativo, os dois períodos
+    vêm de caminho_periodo(); área, vértices e memorial continuam sendo os do limite do imóvel."""
     if not is_qgis_initialized():
         raise RuntimeError("sessao QGIS nao inicializada")
     input_path = Path(input_path)
@@ -59,12 +61,17 @@ def run_job(
         with timer.phase("total_job"):
             with timer.phase("carregar"):
                 loaded = load_input(input_path)
+                periodos = [
+                    carregar_periodo(caminho, rotulo)
+                    for caminho, rotulo in zip(caminhos_periodos(output_dir, job_id), ("Ano inicial", "Ano final"))
+                ] if opcoes.legenda == COMPARATIVO else None
             with timer.phase("processar"):
                 summary = process(loaded)
+                comparativo = comparar_periodos(*periodos, summary) if periodos else None
             job_dir.mkdir(parents=True, exist_ok=True)
             pasta_criada = True
             with timer.phase("renderizar_pdf"):
-                export_map_pdf(summary, pdf_path, prancha=opcoes, logo=logo)
+                export_map_pdf(summary, pdf_path, prancha=opcoes, logo=logo, comparativo=comparativo)
                 export_memorial_pdf(summary, memorial_path)
         phases_ms = {fase: timer.phases_ms[fase] for fase in FASES}
 

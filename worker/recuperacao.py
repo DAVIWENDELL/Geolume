@@ -11,7 +11,7 @@ from pathlib import Path
 from psycopg2.extras import RealDictCursor
 
 import db
-from geolume_worker.prancha import JOB_ID, caminho_logo
+from geolume_worker.prancha import JOB_ID, caminho_logo, caminhos_periodos
 from integridade import ARTEFATOS, conferir_artefatos
 from jobs_presos import LIMITE_EXECUCAO, LIMITE_SEM_TAREFA, motivo_job_preso
 
@@ -44,7 +44,7 @@ def _artefatos(output_dir: Path, job_id: str) -> str:
 
 
 def _limpar_uploads(job: dict, output_dir: Path, logo: bool = True) -> None:
-    """O GeoJSON `inputs/{job_id}-*` e, com `logo`, a logo do próprio job; erro de disco não desfaz a falha."""
+    """O GeoJSON `inputs/{job_id}-*`, os períodos do Comparativo e, com `logo`, a logo do próprio job; erro de disco não desfaz a falha."""
     job_id = str(job["id"])
     alvos = []
     raw = job.get("input_path")
@@ -53,8 +53,10 @@ def _limpar_uploads(job: dict, output_dir: Path, logo: bool = True) -> None:
         inputs = (Path(output_dir) / "inputs").resolve()
         if entrada.parent.resolve() == inputs and entrada.name.startswith(f"{job_id}-"):
             alvos.append(entrada)
-    if logo and JOB_ID.fullmatch(job_id):
-        alvos.append(caminho_logo(output_dir, job_id))
+    if JOB_ID.fullmatch(job_id):
+        alvos.extend(caminhos_periodos(output_dir, job_id))
+        if logo:
+            alvos.append(caminho_logo(output_dir, job_id))
     for alvo in alvos:
         try:
             alvo.unlink(missing_ok=True)

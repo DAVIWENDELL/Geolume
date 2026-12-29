@@ -32,7 +32,7 @@ def resumos(qgis_app, fixtures_dir):
     return {nome: process(load_input(fixtures_dir / nome)) for nome in IMOVEIS}
 
 
-@pytest.mark.parametrize("legenda", LEGENDAS)
+@pytest.mark.parametrize("legenda", [v for v in LEGENDAS if v != "comparativo"])  # ele: test_comparativo.py
 @pytest.mark.parametrize("imovel", IMOVEIS)
 def test_numeros_da_escala_separados(qgis_app, resumos, tmp_path, imovel, legenda):
     summary, prancha = resumos[imovel], Prancha(legenda=legenda)

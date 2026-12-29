@@ -18,7 +18,7 @@ from pathlib import Path
 from psycopg2.extras import RealDictCursor
 
 from diagnostico_jobs import _conexao_leitura
-from geolume_worker.prancha import JOB_ID, caminho_logo
+from geolume_worker.prancha import JOB_ID, PERIODOS, caminho_logo, caminho_periodo
 from recuperacao import ARTEFATOS
 
 # Contados a partir de completed_at (gravado em toda conclusão e toda falha). Provisórios até decisão
@@ -27,7 +27,7 @@ RETENCAO_COMPLETED = timedelta(days=90)  # depois disso, só candidato a retenç
 RETENCAO_FAILED = timedelta(days=30)  # depois disso, os uploads do job falho podem ser limpos
 
 DECISOES = ("candidato_limpeza", "candidato_retencao", "manter", "nao_encontrado")
-ARQUIVOS = ("geojson", "logo", *ARTEFATOS)
+ARQUIVOS = ("geojson", "logo", *(f"periodo_{p}" for p in PERIODOS), *ARTEFATOS)  # períodos: só no Comparativo
 # Só o necessário para decidir: sem owner_id, prancha, erro nem caminhos na saída.
 _COLUNAS = "id, status, tenant_id, input_filename, input_path, completed_at"
 _LIMITE = {"completed": RETENCAO_COMPLETED, "failed": RETENCAO_FAILED}
@@ -44,7 +44,8 @@ _ACAO_ARTEFATO = {
     "failed_recente": ("manter", "artefato_parcial"),
     "failed_expirado": ("manter", "artefato_parcial"),  # preservados para diagnóstico
 }
-_MOTIVO_UPLOAD_RECENTE = {"geojson": "entrada_do_historico", "logo": "logo_do_mapa"}
+_MOTIVO_UPLOAD_RECENTE = {"geojson": "entrada_do_historico", "logo": "logo_do_mapa",
+                          **{f"periodo_{p}": "entrada_do_historico" for p in PERIODOS}}
 
 
 def ler_jobs(job_ids: list[str] | None = None, tenant: str | None = None) -> list[dict[str, object]]:
@@ -152,6 +153,7 @@ def planejar_job(job: dict, agora: datetime, output_dir: Path) -> dict[str, obje
         arquivos = {nome: {"presente": None, "acao": "manter", "motivo": raiz} for nome in ARQUIVOS}
         if raiz == "link_recusado":
             caminhos = {"geojson": job.get("input_path"), "logo": caminho_logo(output_dir, job_id),
+                        **{f"periodo_{p}": caminho_periodo(output_dir, job_id, p) for p in PERIODOS},
                         **{nome: Path(output_dir) / job_id / nome for nome in ARTEFATOS}}
             for nome, caminho in caminhos.items():
                 arquivos[nome]["presente"] = bool(caminho) and os.path.lexists(caminho)
@@ -159,6 +161,9 @@ def planejar_job(job: dict, agora: datetime, output_dir: Path) -> dict[str, obje
         pasta = Path(output_dir) / job_id
         logo = caminho_logo(output_dir, job_id)
         estados = {"geojson": _geojson(job, output_dir), "logo": _arquivo(logo, logo.parent)}
+        for periodo in PERIODOS:
+            caminho = caminho_periodo(output_dir, job_id, periodo)
+            estados[f"periodo_{periodo}"] = _arquivo(caminho, caminho.parent)
         estados.update({nome: _arquivo(pasta / nome, pasta) for nome in ARTEFATOS})
         for nome, (presente, bloqueio) in estados.items():
             tabela = _ACAO_ARTEFATO if nome in ARTEFATOS else _ACAO_UPLOAD

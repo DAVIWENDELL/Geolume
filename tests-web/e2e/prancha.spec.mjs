@@ -350,14 +350,14 @@ for (const [width, height] of [[1440, 900], [390, 844], [320, 640]]) {
   });
 }
 
-test("cartões de layout: oito rádios nomeados no grupo Layout da prancha, navegáveis por seta", async ({ page }) => {
+test("cartões de layout: nove rádios nomeados no grupo Layout da prancha, navegáveis por seta", async ({ page }) => {
   await abrir(page);
   await abrirPainel(page, "modelos");
   const grupo = page.getByRole("group", { name: "Layout da prancha" });
   for (const nome of ["Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Compacto", "Mapa alto", "Moderno"]) {
     await expect(grupo.getByRole("radio", { name: nome, exact: true })).toHaveCount(1);
   }
-  await expect(grupo.getByRole("radio")).toHaveCount(8);
+  await expect(grupo.getByRole("radio")).toHaveCount(9);
   await expect(layout(page, "nenhuma")).toBeChecked();
   await expect(layout(page, "inferior")).toHaveAccessibleDescription("Legenda abaixo do mapa, ao lado da tabela.");
   await layout(page, "nenhuma").focus();
@@ -377,7 +377,7 @@ test("miniatura acompanha o layout; legenda só em lateral e inferior", async ({
   await expect(miniatura(page).locator(".mini-legenda")).toBeHidden();
   // Cartões: só o esquema da folha, sem imagem de mapa nenhum.
   await abrirPainel(page, "modelos");
-  await expect(page.getByTestId("prancha-layouts").locator("svg.mini")).toHaveCount(8);
+  await expect(page.getByTestId("prancha-layouts").locator("svg.mini")).toHaveCount(9);
   await expect(page.getByTestId("prancha-layouts").locator("img")).toHaveCount(0);
   for (const valor of ["lateral", "inferior"]) {
     await escolherLayout(page, valor);
@@ -445,9 +445,10 @@ function rotulo(lista, frase) {
 
 const TITULOS = { imovel: "Dados do imóvel", tecnico: "Dados técnicos", legenda: "Legenda", orientacao: "Norte e escala", tabela: "Tabela de vértices", encarte: "Encarte regional" };
 
-test("os oito modelos: cada envio assíncrono gera o mapa.pdf do próprio modelo", async ({ page }) => {
+test("os oito modelos de um mapa: cada envio assíncrono gera o mapa.pdf do próprio modelo", async ({ page }) => {
   test.setTimeout(600_000);
-  const { LAYOUTS } = await import("../../worker/web/js/prancha.js");
+  const { LAYOUTS: todos } = await import("../../worker/web/js/prancha.js");
+  const LAYOUTS = todos.filter((l) => !l.mapaFinal); // o Comparativo pede dois arquivos a mais: comparativo.spec.mjs
   expect(LAYOUTS).toHaveLength(8);
   await abrir(page);
   const vistos = new Set();

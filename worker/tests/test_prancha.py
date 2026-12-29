@@ -319,3 +319,28 @@ def test_projeto_e_responsavel_rejeitam_separadores_e_todos_controles_bidi(campo
     with pytest.raises(InvalidInputError) as erro:
         validar_prancha({campo: valor})
     assert erro.value.codigo == f"{campo}_invalido"
+
+
+# ---- Comparativo de dois anos -------------------------------------------------
+
+@pytest.mark.parametrize("inicial, final", [("1985", "2024"), (1985, 2024), (" 1985 ", "2024")])
+def test_comparativo_guarda_os_dois_anos(inicial, final):
+    prancha = validar_prancha({"legenda": "comparativo", "ano_inicial": inicial, "ano_final": final})
+    assert (prancha.ano_inicial, prancha.ano_final) == (1985, 2024)
+    assert validar_prancha(prancha.como_dict()) == prancha
+
+
+@pytest.mark.parametrize("inicial, final", [
+    (None, None), ("1985", None), ("", "2024"), ("85", "2024"), ("1985.0", "2024"), (True, 2024), (1985.5, 2024),
+    ("1899", "2024"), ("1985", "2101"), ("٢٠٠١", "2024"), ("2024", "2024"), ("2024", "1985"),
+])
+def test_comparativo_recusa_ano_ausente_invalido_ou_fora_de_ordem(inicial, final):
+    with pytest.raises(InvalidInputError) as exc:
+        validar_prancha({"legenda": "comparativo", "ano_inicial": inicial, "ano_final": final})
+    assert exc.value.codigo == "ano_invalido"
+
+
+def test_outros_modelos_ignoram_os_anos_e_nao_mudam_o_registro():
+    prancha = validar_prancha({"legenda": "quadros", "ano_inicial": "x", "ano_final": 2024})
+    assert (prancha.ano_inicial, prancha.ano_final) == (None, None)
+    assert not {"ano_inicial", "ano_final"} & set(prancha.como_dict())

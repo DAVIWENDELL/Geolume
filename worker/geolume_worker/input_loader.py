@@ -35,29 +35,28 @@ def _crs_nao_suportado(nome: str | None) -> InvalidInputError:
     )
 
 
-def _conferir_crs_declarado(dados: object) -> None:
-    """Confere o membro "crs" antes do OGR: ele cai em EPSG:4326 sem avisar e baixa o href de um CRS "link"."""
+def conferir_crs_declarado(dados: object) -> str:
+    """CRS do membro "crs" (sem ele, EPSG:4326), conferido antes do OGR: ele cai em EPSG:4326 sem avisar e baixa o
+    href de um CRS "link"."""
     if not isinstance(dados, dict) or dados.get("crs") is None:
-        return
+        return "EPSG:4326"
     crs = dados["crs"]
     propriedades = crs.get("properties") if isinstance(crs, dict) and crs.get("type") == "name" else None
     nome = propriedades.get("name") if isinstance(propriedades, dict) else None
     if isinstance(nome, str):
         nome = nome.strip().upper()
         if nome == _CRS84_DECLARADO:
-            return
+            return "EPSG:4326"
         if epsg := _EPSG_DECLARADO.fullmatch(nome):
             authid = f"EPSG:{int(epsg[1])}"  # só dígitos do cliente voltam na mensagem
             if authid in CRS_ACEITOS:
-                return
+                return authid
             raise _crs_nao_suportado(authid)
     raise _crs_nao_suportado(None)
 
 
-def load_input(path: Path) -> LoadedInput:
-    path = Path(path)
-    if not path.is_file():
-        raise InvalidInputError("arquivo_nao_encontrado", f"Arquivo {path.name} não encontrado.")
+def ler_geojson(path: Path) -> object:
+    """Conteúdo JSON do arquivo, com o limite de tamanho e as mensagens de texto e sintaxe; não confere as feições."""
     if path.stat().st_size > MAX_BYTES:
         raise InvalidInputError("arquivo_muito_grande", f"Arquivo maior que {MAX_BYTES // (1024 * 1024)} MB.")
     # A mensagem vai ao cliente: diz a causa sem repassar o texto bruto da exceção do Python.
@@ -68,14 +67,23 @@ def load_input(path: Path) -> LoadedInput:
     if not texto.strip():
         raise InvalidInputError("json_invalido", "O arquivo está vazio.")
     try:
-        dados = json.loads(texto)
+        return json.loads(texto)
     except json.JSONDecodeError as exc:
         raise InvalidInputError(
             "json_invalido", f"O arquivo não é um JSON válido (erro na linha {exc.lineno}, coluna {exc.colno})."
         ) from exc
+    except RecursionError as exc:
+        raise InvalidInputError("json_invalido", "O arquivo não é um GeoJSON reconhecido.") from exc
+
+
+def load_input(path: Path) -> LoadedInput:
+    path = Path(path)
+    if not path.is_file():
+        raise InvalidInputError("arquivo_nao_encontrado", f"Arquivo {path.name} não encontrado.")
+    dados = ler_geojson(path)
     if isinstance(dados, dict) and dados.get("type") == "FeatureCollection" and not dados.get("features"):
         raise InvalidInputError("sem_feicoes", "O GeoJSON não contém feições.")
-    _conferir_crs_declarado(dados)
+    conferir_crs_declarado(dados)
 
     layer = QgsVectorLayer(str(path), "entrada", "ogr")
     if not layer.isValid():

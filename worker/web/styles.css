@@ -330,6 +330,11 @@ html[data-foco="visivel"] .perfil-segmentos input:focus-visible { outline: none 
 .arquivo-texto { flex: 1; min-width: 0; }
 .upload-file { font-size: var(--t-sm); overflow-wrap: anywhere; }
 .upload-file[data-selected] { font-weight: 600; }
+.periodos { min-width: 0; margin: 0; padding: 0; border: 0; }
+.periodo { display: grid; gap: 6px; margin-top: 10px; padding: 10px; border: 1px solid var(--borda); border-radius: var(--raio); }
+.periodo[data-estado="valido"] .arquivo-status { color: var(--verde-hover); }
+.periodo[data-estado="alerta"] .arquivo-status { color: var(--alerta); }
+.periodo[data-estado="invalido"] .arquivo-status { color: var(--erro); }
 .arquivo-status { font-size: var(--t-xs); color: var(--texto-suave); overflow-wrap: anywhere; }
 .arquivo[data-estado="valido"] :is(.arquivo-status, .arquivo-ico) { color: var(--verde-hover); }
 .arquivo[data-estado="alerta"] :is(.arquivo-status, .arquivo-ico) { color: var(--alerta); }
@@ -457,7 +462,7 @@ kbd {
 .map-vazio { flex: 1; min-height: 160px; border: 1px solid var(--texto); }
 /* Corpo da folha: proporção do modelo (--proporcao); mapa e quadros em % (renderFormato). */
 .pagina { flex: 1; min-height: 0; display: grid; place-items: center; }
-.pagina:has(.map[hidden]) { display: none; }
+.pagina:has(.map:not(.map-final)[hidden]) { display: none; }
 .pagina-corpo { position: relative; width: 100%; aspect-ratio: var(--proporcao, 1.64); }
 .pagina-corpo > .map { position: absolute; min-height: 0; border: 1px solid var(--texto); }
 .pagina-corpo > .map .leaflet-control-attribution { font-size: 0.625rem; line-height: 1.4; }
@@ -466,6 +471,11 @@ kbd {
 .quadro-titulo { display: block; font-size: 0.6875rem; font-weight: 600; line-height: 1.2; color: var(--texto); overflow-wrap: anywhere; }
 .quadro[data-quadro="autoria"] { padding: 0 2px; }
 .quadro[data-quadro="autoria"] .quadro-titulo { line-height: 1; }
+/* Comparativo: faixa do ano com 7 mm; em telas pequenas o texto é mais alto que ela e sobe para o vão acima. */
+.quadro[data-quadro^="ano-"] { display: flex; align-items: center; justify-content: center; padding: 0; overflow: visible; background: var(--verde-tenue); }
+.quadro[data-quadro^="ano-"] .quadro-titulo { line-height: 1; white-space: nowrap; }
+/* Dois mapas pequenos: o zoom fica só no controle de fora, que move os dois. */
+[data-pagina-corpo]:has(.map-final:not([hidden])) .leaflet-control-zoom { display: none; }
 [data-solto] .quadro { border: 1px dashed var(--borda-campo); background: transparent; }
 [data-moderna] .quadro { border: 0; background: var(--verde-suave); }
 [data-moderna] .quadro-titulo { color: var(--verde-profundo); }
@@ -490,6 +500,7 @@ kbd {
 .map-legend [data-kind="base"]::before { border: 1px solid var(--texto-suave); background: repeating-linear-gradient(45deg, var(--borda-campo) 0 3px, var(--superficie) 3px 6px); }
 /* Cores do polígono no mapa (renderAmostraPoligono); os valores de reserva são o estilo Padrão. */
 .map-legend [data-kind="poligono"]::before { background: var(--poligono-preenchimento, rgba(255, 200, 0, 0.35)); border: 2px solid var(--poligono-contorno, #c80000); }
+.map-legend [data-kind="classe"]::before { background: var(--classe); border: 1px solid var(--texto-suave); }
 .map-legend [data-kind="aviso"] { color: var(--alerta); font-weight: 550; }
 .map-legend [data-kind="aviso"]::before { content: none; }
 .map-tiles-status { color: var(--alerta); font-weight: 600; }
@@ -576,6 +587,8 @@ details[open] > summary > .secao-seta { transform: rotate(180deg); }
 .cores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .cor { min-width: 0; cursor: pointer; }
 .cor-campo { display: flex; align-items: center; gap: 8px; min-height: var(--controle); margin-top: 4px; padding: 3px 8px 3px 3px; border: 1px solid var(--borda-campo); border-radius: var(--raio); font-size: var(--t-sm); font-variant-numeric: tabular-nums; }
+.cor:has(input:disabled), .alfa:has(input:disabled) { opacity: 0.55; cursor: not-allowed; }
+.cor-campo input:disabled, .alfa input:disabled { cursor: not-allowed; }
 .cor-campo:hover { border-color: var(--texto-suave); }
 .cor-campo:focus-within { outline: 2px solid var(--verde); }
 .cor-campo input { width: 30px; height: 28px; padding: 0; border: 0; border-radius: 5px; background: none; cursor: pointer; }
@@ -673,6 +686,7 @@ details[open] > summary > .secao-seta { transform: rotate(180deg); }
 @media (max-width: 1023px) {
   /* Toque: os botões de zoom do Leaflet também têm 44 px (a atribuição do OSM fica em texto pequeno). */
   .map .leaflet-bar a { width: 44px; height: 44px; line-height: 44px; font-size: 22px; }
+  .quadro[data-quadro^="ano-"] { align-items: flex-end; border: 0; background: transparent; }
   body { padding-bottom: 64px; }
   .topo { flex-wrap: wrap; gap: 0 12px; padding: 4px 12px 10px; }
   .topo-app { flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }

@@ -8,31 +8,32 @@
   <link rel="icon" type="image/png" href="/assets/geolume-marca-transparente.png">
   <link rel="preload" href="/vendor/inter/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
-  <link rel="stylesheet" href="/tokens.css?v=20261229-1">
-  <link rel="stylesheet" href="/styles.css?v=20261229-1">
+  <link rel="stylesheet" href="/tokens.css?v=20261229-3">
+  <link rel="stylesheet" href="/styles.css?v=20261229-3">
   <!-- Tema escuro antes da primeira pintura (clássico e síncrono; os módulos rodam depois). -->
-  <script src="/tema-inicial.js?v=20261229-1"></script>
+  <script src="/tema-inicial.js?v=20261229-3"></script>
   <!-- Leaflet clássico e opcional: se não carregar, a tela funciona sem o mapa. -->
   <script defer src="/vendor/leaflet/leaflet.js"></script>
   <!-- Versão no endereço de todo arquivo da tela: atualize a data aqui e nos links acima ao mudar CSS ou JS. -->
   <script type="importmap">
   {
     "imports": {
-      "/js/api.js": "/js/api.js?v=20261229-1",
-      "/js/atalhos.js": "/js/atalhos.js?v=20261229-1",
-      "/js/geo.js": "/js/geo.js?v=20261229-1",
-      "/js/layers.js": "/js/layers.js?v=20261229-1",
-      "/js/map.js": "/js/map.js?v=20261229-1",
-      "/js/model.js": "/js/model.js?v=20261229-1",
-      "/js/perfil.js": "/js/perfil.js?v=20261229-1",
-      "/js/poller.js": "/js/poller.js?v=20261229-1",
-      "/js/prancha.js": "/js/prancha.js?v=20261229-1",
-      "/js/render.js": "/js/render.js?v=20261229-1",
-      "/js/shell.js": "/js/shell.js?v=20261229-1"
+      "/js/api.js": "/js/api.js?v=20261229-3",
+      "/js/atalhos.js": "/js/atalhos.js?v=20261229-3",
+      "/js/cobertura.js": "/js/cobertura.js?v=20261229-3",
+      "/js/geo.js": "/js/geo.js?v=20261229-3",
+      "/js/layers.js": "/js/layers.js?v=20261229-3",
+      "/js/map.js": "/js/map.js?v=20261229-3",
+      "/js/model.js": "/js/model.js?v=20261229-3",
+      "/js/perfil.js": "/js/perfil.js?v=20261229-3",
+      "/js/poller.js": "/js/poller.js?v=20261229-3",
+      "/js/prancha.js": "/js/prancha.js?v=20261229-3",
+      "/js/render.js": "/js/render.js?v=20261229-3",
+      "/js/shell.js": "/js/shell.js?v=20261229-3"
     }
   }
   </script>
-  <script type="module" src="/js/app.js?v=20261229-1"></script>
+  <script type="module" src="/js/app.js?v=20261229-3"></script>
 </head>
 <body>
   <!-- Primeiro Tab da página: vai direto para a folha, sem passar pela barra e pela navegação. -->
@@ -186,6 +187,26 @@
             <button class="btn-icone" type="button" data-arquivo-remover data-testid="upload-remove" aria-label="Remover o arquivo escolhido" hidden><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#trash-2"></use></svg></button>
           </div>
 
+          <!-- Só no modelo Comparativo de dois anos. -->
+          <fieldset class="periodos" data-testid="periodos" hidden>
+            <legend class="subtitulo">Cobertura dos dois anos</legend>
+            <p class="dica">Um GeoJSON por ano, com várias áreas e a propriedade “classe” em cada uma. O arquivo acima continua sendo o limite do imóvel. Tudo junto, até 12 MB.</p>
+            <div class="periodo" data-periodo="inicial" data-estado="vazio">
+              <label class="rotulo" for="periodo-ano-inicial">Ano inicial</label>
+              <input class="campo" id="periodo-ano-inicial" data-testid="periodo-ano-inicial" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Ex.: 1985">
+              <label class="rotulo" for="periodo-arquivo-inicial">GeoJSON do ano inicial</label>
+              <input class="campo-arquivo" id="periodo-arquivo-inicial" data-testid="periodo-arquivo-inicial" type="file" accept=".geojson,application/geo+json" aria-describedby="periodo-status-inicial">
+              <p class="arquivo-status" id="periodo-status-inicial" data-testid="periodo-status-inicial" data-periodo-status role="status">Nenhum arquivo escolhido.</p>
+            </div>
+            <div class="periodo" data-periodo="final" data-estado="vazio">
+              <label class="rotulo" for="periodo-ano-final">Ano final</label>
+              <input class="campo" id="periodo-ano-final" data-testid="periodo-ano-final" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Ex.: 2024">
+              <label class="rotulo" for="periodo-arquivo-final">GeoJSON do ano final</label>
+              <input class="campo-arquivo" id="periodo-arquivo-final" data-testid="periodo-arquivo-final" type="file" accept=".geojson,application/geo+json" aria-describedby="periodo-status-final">
+              <p class="arquivo-status" id="periodo-status-final" data-testid="periodo-status-final" data-periodo-status role="status">Nenhum arquivo escolhido.</p>
+            </div>
+          </fieldset>
+
           <h3 class="subtitulo">O que vai para o mapa.pdf</h3>
           <dl class="resumo" data-testid="envio-resumo" aria-label="Resumo do envio"></dl>
         </div>
@@ -236,6 +257,7 @@
             <li><strong>Escolha o GeoJSON.</strong> Um polígono simples, sem furos, em WGS 84 (EPSG:4326) ou SIRGAS 2000 (EPSG:4674), com até 10 MB e 5.000 vértices.</li>
             <li><strong>Confira no mapa.</strong> O polígono aparece no centro da tela.</li>
             <li><strong>Personalize, se quiser.</strong> Modelo, textos, cores e logo mudam só o mapa.pdf.</li>
+            <li><strong>Compare dois anos, se precisar.</strong> No modelo Comparativo, envie também um GeoJSON de cobertura para cada ano, com a propriedade “classe” em cada área (até 10 classes somando os dois).</li>
             <li><strong>Processe e baixe.</strong> Mapa, memorial preliminar e resultado ficam em Exportar e no Histórico.</li>
           </ol>
           <h3 class="subtitulo">Bom saber</h3>
@@ -290,6 +312,7 @@
           <div class="pagina" data-pagina>
             <div class="pagina-corpo" data-pagina-corpo>
               <div class="map" data-testid="preview-map" role="region" aria-label="Mapa da pré-visualização" hidden></div>
+              <div class="map map-final" data-testid="preview-map-final" role="region" aria-label="Mapa do ano final" hidden></div>
               <div class="quadros" data-quadros aria-hidden="true"></div>
             </div>
           </div>
@@ -304,6 +327,7 @@
           <div class="map-info" data-testid="map-info" hidden>
             <p class="previa-nota" data-testid="previa-nota"><svg class="ico" aria-hidden="true"><use href="/vendor/lucide/icons.svg#info"></use></svg>Prévia esquemática da folha: posição do mapa e dos quadros neste modelo. O mapa.pdf gerado no processamento é o resultado final.</p>
             <ul class="map-legend" data-testid="map-legend" aria-label="Legenda do mapa"></ul>
+            <ul class="map-legend" data-testid="classes-legenda" aria-label="Classes dos dois anos" hidden></ul>
             <p class="map-tiles-status" data-testid="map-tiles-status" role="status" aria-live="polite"></p>
           </div>
           <div class="grupo grupo-zoom" role="group" aria-label="Zoom">
@@ -400,6 +424,7 @@
                 <input id="prancha-alfa" data-testid="prancha-input-alfa" type="range" min="0" max="100" step="1" value="35">
                 <output for="prancha-alfa" data-testid="prancha-alfa-valor">35%</output>
               </div>
+              <p class="dica" data-testid="sem-preenchimento" hidden>No Comparativo, o imóvel sai só com o contorno.</p>
               <p class="linha-info"><span>Espessura do contorno</span><strong data-espessura></strong></p>
               <p class="dica">A espessura vem do estilo. <button class="link" type="button" data-nav-atalho="estilo">Trocar estilo</button></p>
             </div>

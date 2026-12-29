@@ -57,7 +57,16 @@ from geolume_worker.camadas import catalogo_publico
 from geolume_worker.errors import InvalidInputError
 from geolume_worker.input_loader import MAX_BYTES as MAX_UPLOAD_BYTES
 from geolume_worker.job import run_job
-from geolume_worker.prancha import JOB_ID, LOGO_MAX_BYTES, caminho_logo, normalizar_logo, validar_prancha
+from geolume_worker.prancha import (
+    COMPARATIVO,
+    JOB_ID,
+    LOGO_MAX_BYTES,
+    PERIODOS,
+    caminho_logo,
+    caminho_periodo,
+    normalizar_logo,
+    validar_prancha,
+)
 from geolume_worker.qgis_session import qgis_session
 
 OUTPUT_DIR = Path("/saida")
@@ -66,7 +75,7 @@ INPUT_CHUNK_BYTES = 256 * 1024
 
 MULTIPART_FOLGA = 64 * 1024  # cabeçalhos e delimitadores do multipart em volta do arquivo
 UPLOAD_GRANDE = f"Arquivo maior que {MAX_UPLOAD_BYTES // (1024 * 1024)} MB."
-ENVIO_MAX_BYTES = 12 * 1024 * 1024  # /jobs/async: GeoJSON (10 MB) + logo (2 MB) + campos, no total
+ENVIO_MAX_BYTES = 12 * 1024 * 1024  # /jobs/async: GeoJSON (10 MB) + logo (2 MB) + campos + períodos, no total
 LOGO_GRANDE = f"Logo maior que {LOGO_MAX_BYTES // (1024 * 1024)} MB."
 # Limite do corpo inteiro por rota de upload, checado antes do multipart.
 UPLOAD_LIMITES = {
@@ -85,6 +94,9 @@ CODIGOS_DE_VALIDACAO = frozenset({
     "alfa_invalido", "cor_invalida", "estilo_invalido", "legenda_invalida", "logo_ausente", "logo_dimensoes",
     "logo_grande", "logo_invalida",
     "projeto_invalido", "responsavel_invalido",
+    # Comparativo de dois anos
+    "ano_invalido", "classe_ausente", "classe_invalida", "excesso_de_classes", "excesso_de_feicoes", "periodo_ausente",
+    "periodo_fora_do_imovel",
 })
 ERRO_DO_JOB = "Falha no processamento do job."
 
@@ -456,6 +468,17 @@ def _ler_logo(logo: UploadFile | None) -> bytes | None:
     return conteudo
 
 
+def _conferir_periodos(*periodos: UploadFile | None) -> list[UploadFile]:
+    """Os dois arquivos do Comparativo; o conteúdo é validado no worker, como o do GeoJSON principal."""
+    enviados = [p for p in periodos if p is not None and p.filename]
+    if len(enviados) != len(PERIODOS):
+        raise HTTPException(
+            status_code=422, detail="periodo_ausente: Envie o GeoJSON do ano inicial e o do ano final.")
+    if not all(p.filename.lower().endswith(".geojson") for p in enviados):
+        raise HTTPException(status_code=400, detail="Os arquivos dos dois anos precisam ser .geojson")
+    return enviados
+
+
 @app.post("/jobs/async", status_code=202, dependencies=[Depends(check_csrf)])
 async def enqueue_job(
     file: UploadFile = File(...),
@@ -468,6 +491,11 @@ async def enqueue_job(
     legenda: Annotated[str | None, Form()] = None,
     estilo: Annotated[str | None, Form()] = None,
     alfa_preenchimento: Annotated[str | None, Form()] = None,
+    # Só no layout "comparativo"; nos outros são ignorados e não ficam guardados.
+    ano_inicial: Annotated[str | None, Form()] = None,
+    ano_final: Annotated[str | None, Form()] = None,
+    periodo_inicial: Annotated[UploadFile | None, File()] = None,
+    periodo_final: Annotated[UploadFile | None, File()] = None,
 ) -> dict[str, str]:
     nome = Path(file.filename or "entrada.geojson").name
     if not nome.lower().endswith(".geojson"):
@@ -480,9 +508,11 @@ async def enqueue_job(
             "projeto": projeto, "responsavel": responsavel, "cor_contorno": cor_contorno,
             "cor_preenchimento": cor_preenchimento, "legenda": legenda, "logo": conteudo_logo is not None,
             "estilo": estilo, "alfa_preenchimento": alfa_preenchimento,
+            "ano_inicial": ano_inicial, "ano_final": ano_final,
         })
     except InvalidInputError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    periodos = _conferir_periodos(periodo_inicial, periodo_final) if prancha.legenda == COMPARATIVO else []
 
     job_id = uuid.uuid4().hex
     destino_logo = caminho_logo(OUTPUT_DIR, job_id)  # nome vem só do job_id, nunca do enviado
@@ -496,10 +526,19 @@ async def enqueue_job(
 
     entrada = OUTPUT_DIR / "inputs" / f"{job_id}-{nome}"
     entrada.parent.mkdir(parents=True, exist_ok=True)
+    destinos_periodos = [caminho_periodo(OUTPUT_DIR, job_id, periodo) for periodo, _ in zip(PERIODOS, periodos)]
+
+    def apagar_uploads() -> None:
+        for caminho in (entrada, destino_logo, *destinos_periodos):
+            caminho.unlink(missing_ok=True)
+
     try:
         _salvar_upload(file.file, entrada)
+        for enviado, destino in zip(periodos, destinos_periodos):
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            _salvar_upload(enviado.file, destino)
     except BaseException:
-        destino_logo.unlink(missing_ok=True)
+        apagar_uploads()
         raise
     opcoes = None if prancha.padrao else prancha.como_dict()
     registrado = False
@@ -523,8 +562,7 @@ async def enqueue_job(
             except Exception:
                 logger.exception("job %s ficou sem marcar a falha", job_id)
         if limpar:
-            entrada.unlink(missing_ok=True)
-            destino_logo.unlink(missing_ok=True)
+            apagar_uploads()
         raise HTTPException(status_code=503, detail="Não foi possível enfileirar o job. Tente novamente.") from exc
     return {"status": "queued", "job_id": job_id, "task_id": task.id}
 
@@ -610,6 +648,37 @@ def job_logo(task_id: str, user: dict = Depends(current_user)) -> StreamingRespo
     return StreamingResponse(
         partes(),
         media_type="image/png",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        background=BackgroundTask(arquivo.close),
+    )
+
+
+@app.get("/jobs/{task_id}/periodos/{qual}")
+def job_periodo(task_id: str, qual: str, user: dict = Depends(current_user)) -> StreamingResponse:
+    """GeoJSON original de um dos dois anos do Comparativo ("inicial" ou "final"), para a prévia e a nova versão."""
+    registro = _job_or_404(task_id, user)
+    indisponivel = HTTPException(status_code=404, detail="Período não disponível")
+    prancha = _prancha_publica(registro, task_id)
+    if qual not in PERIODOS or not prancha or prancha["legenda"] != COMPARATIVO:
+        raise indisponivel
+    try:
+        # Como a logo: caminho derivado do id do job; links recusados em _open_validated.
+        caminho = caminho_periodo(OUTPUT_DIR, str(registro["id"]), qual)
+        caminho = caminho.parent.resolve(strict=True) / caminho.name
+    except (OSError, RuntimeError, ValueError):
+        raise indisponivel from None
+    arquivo = _open_validated(caminho)
+    if arquivo is None:
+        raise indisponivel
+
+    def partes():
+        with arquivo:
+            while parte := arquivo.read(INPUT_CHUNK_BYTES):
+                yield parte
+
+    return StreamingResponse(
+        partes(),
+        media_type="application/geo+json",
         headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
         background=BackgroundTask(arquivo.close),
     )

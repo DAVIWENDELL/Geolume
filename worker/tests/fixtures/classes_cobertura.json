@@ -1,0 +1,20 @@
+[
+  {
+    "nome": "classes conhecidas nos dois anos",
+    "inicial": ["Formação Florestal", "Formação Savânica", "Formação Florestal"],
+    "final": ["Pastagem", "Formação Florestal"],
+    "legenda": [["Formação Florestal", "#1F8D49"], ["Formação Savânica", "#7DC975"], ["Pastagem", "#EDDE8E"]]
+  },
+  {
+    "nome": "grafias diferentes da mesma classe",
+    "inicial": ["CAMPO ALAGADO"],
+    "final": ["campo  alagado", "Campo Alagado"],
+    "legenda": [["CAMPO ALAGADO", "#519799"]]
+  },
+  {
+    "nome": "classes desconhecidas usam a reserva na ordem",
+    "inicial": ["Uso A", "Floresta Alagável"],
+    "final": ["Uso B", "Uso A"],
+    "legenda": [["Uso A", "#8C6BB1"], ["Floresta Alagável", "#007785"], ["Uso B", "#F28E2B"]]
+  }
+]

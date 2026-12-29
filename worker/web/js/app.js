@@ -1,9 +1,10 @@
 // Estado e ligações da tela principal (envio, pré-visualização, resultado e histórico).
 import { createApi } from "./api.js";
 import { ATALHOS, acaoDoAtalho } from "./atalhos.js";
+import { compararCoberturas, motivoPeriodos, parseCobertura, periodoStatus } from "./cobertura.js";
 import { parseGeoJsonPreview, parseMetrics } from "./geo.js";
 import { CATALOGO_VAZIO, parseCatalogo } from "./layers.js";
-import { createMapView } from "./map.js";
+import { createDualView, createMapView } from "./map.js";
 import {
   etapaArquivo,
   formatBytes,
@@ -20,6 +21,7 @@ import {
 import { aplicarPreferencias, lerPreferencias, salvarPreferencias, validarFoto } from "./perfil.js";
 import { createPoller } from "./poller.js";
 import {
+  COMPARATIVO,
   LAYOUTS,
   PRANCHA_PADRAO,
   alfaFromPercent,
@@ -44,6 +46,7 @@ import {
   renderAtalhos,
   renderAvatar,
   renderCamadasPanel,
+  renderComparativo,
   renderDetail,
   renderDocumento,
   renderEstiloCards,
@@ -52,6 +55,7 @@ import {
   renderLayoutCards,
   renderMapTools,
   renderMessage,
+  renderPeriodo,
   renderPranchaHead,
   renderPreview,
   renderFormato,
@@ -141,7 +145,17 @@ const ui = {
   rascunhoOrigem: document.querySelector("[data-rascunho-origem]"),
   rascunhoModelo: $("rascunho-modelo"),
   rascunhoAviso: $("rascunho-aviso"),
+  periodos: $("periodos"),
+  semPreenchimento: $("sem-preenchimento"),
 };
+
+// Comparativo: ano e arquivo de cada período, dentro do painel Projeto.
+const PERIODOS = ["inicial", "final"];
+const PERIODO_UI = Object.fromEntries(PERIODOS.map((qual) => [qual, {
+  root: document.querySelector(`[data-periodo="${qual}"]`),
+  ano: $(`periodo-ano-${qual}`),
+  arquivo: $(`periodo-arquivo-${qual}`),
+}]));
 
 // Campos da prancha pelo nome que a API espera.
 const PRANCHA_INPUTS = {
@@ -159,17 +173,23 @@ const jobsLoadingRow = ui.jobsBody.querySelector("[data-jobs-loading]").cloneNod
 // Catálogo de GET /camadas, pedido só depois do login. Até chegar (ou se falhar), CATALOGO_VAZIO:
 // polígono sem mapa-base e nenhum tile. Escolhas de camadas só em memória, até o logout.
 let catalogo = CATALOGO_VAZIO;
-const mapView = createMapView($("preview-map"), {
+const rodaDoMouse = () => matchMedia("(min-width: 1024px)").matches;
+const mapaFinal = createMapView($("preview-map-final"), { onMove: (vista) => mapaPrincipal.acompanhar(vista), rodaDoMouse });
+const mapaPrincipal = createMapView($("preview-map"), {
   onChange: showMapTools,
+  onMove: (vista) => mapaFinal.acompanhar(vista),
   onZoom(nivel) {
     ui.zoom.textContent = nivel ?? "—";
     ui.barraZoom.textContent = nivel == null ? "" : `Zoom ${nivel}`;
   },
   // Na tela larga a página não rola, então a roda do mouse pode dar zoom; nas menores ela rola a página.
-  rodaDoMouse: () => matchMedia("(min-width: 1024px)").matches,
+  rodaDoMouse,
 });
+// Um mapa só, ou os dois do Comparativo com o mesmo enquadramento.
+const mapView = createDualView(mapaPrincipal, mapaFinal);
 // Painéis abrem e fecham: o mapa acompanha o espaço que sobrou.
-new ResizeObserver(() => mapView.resize()).observe($("preview-map"));
+const redimensionou = new ResizeObserver(() => mapView.resize());
+for (const id of ["preview-map", "preview-map-final"]) redimensionou.observe($(id));
 
 /** Aba Camadas, legenda e botões do mapa a partir do estado do mapa. */
 function showMapTools(mapState) {
@@ -204,6 +224,8 @@ const state = {
   shapes: new Map(), // task_id -> { name, geometry, bounds } (envios desta sessão ou GET /input)
   inputs: new Map(), // task_id -> { loading } | { message, retry? } enquanto não há shape
   metrics: new Map(), // task_id -> { areaHa, perimetroM } | null
+  periodos: { inicial: null, final: null }, // Comparativo: { file, result } de cada ano; result nulo enquanto lê
+  coberturas: new Map(), // task_id -> { inicial, final } (parseCobertura) | { loading } | { message }
   logo: null, // { file, url } da logo escolhida; url (de objeto) só se passou na checagem
   // Nova versão de um job concluído: { gen, origem (task_id), nome, avisoArquivo, avisoLogo }. Enquanto existe, a tela
   // mostra o rascunho (arquivo e opções do formulário), não o job aberto, mesmo sem arquivo.
@@ -336,6 +358,7 @@ function selectJob(raw) {
   markSelectedRow(ui.jobsBody, state.selectedTaskId);
   showPreview();
   loadInput(raw.task_id, state.job.input_filename);
+  if (state.job.prancha?.legenda === COMPARATIVO) loadCoberturas(raw.task_id);
   if (state.job.status === "completed") loadMetrics(raw.task_id);
 
   state.jobPoller = isTerminal(state.job.status) ? null : pollSelected(raw.task_id);
@@ -410,9 +433,36 @@ function showEnvio() {
   // A folha segue o que está na tela: o job aberto usa o layout dele; sem job, o escolhido em Modelos.
   const daFolha = vendoJob() ? layoutDe(state.job?.prancha?.legenda) : layout;
   renderFormato(document, daFolha);
+  const comparativo = layout.valor === COMPARATIVO;
+  ui.periodos.hidden = !comparativo;
+  // O Comparativo desenha só o contorno do imóvel: cor e opacidade do preenchimento não valem nele.
+  PRANCHA_INPUTS.cor_preenchimento.disabled = ui.pranchaAlfa.disabled = comparativo;
+  ui.semPreenchimento.hidden = !comparativo;
+  for (const qual of PERIODOS) {
+    renderPeriodo(PERIODO_UI[qual].root, periodoStatus(state.periodos[qual]?.file, state.periodos[qual]?.result));
+  }
+  showComparativo(daFolha);
   mapView.setReserva(margensLivres(daFolha));
   renderRascunho(layout);
   showDocumento();
+}
+
+/** Coberturas, anos e classes dos dois mapas: do job aberto ou do formulário. Fora do Comparativo, um mapa só. */
+function showComparativo(folha) {
+  if (folha.valor !== COMPARATIVO) {
+    mapView.setComparacao(null);
+    renderComparativo(document, null);
+    return;
+  }
+  const job = vendoJob();
+  const dados = job
+    ? state.coberturas.get(state.selectedTaskId)
+    : { inicial: state.periodos.inicial?.result, final: state.periodos.final?.result };
+  const comparacao = compararCoberturas(dados?.inicial, dados?.final);
+  mapView.setComparacao(comparacao);
+  const anos = job ? state.job?.prancha ?? {} : { ano_inicial: PERIODO_UI.inicial.ano.value.trim(), ano_final: PERIODO_UI.final.ano.value.trim() };
+  renderComparativo(document, [anos.ano_inicial, anos.ano_final], comparacao.classes);
+  if (!job && comparacao.message) renderPeriodo(PERIODO_UI.final.root, { estado: "alerta", texto: comparacao.message });
 }
 
 /** Faixa do rascunho: de qual arquivo é a nova versão, o modelo escolhido agora e o aviso, se houver. */
@@ -421,7 +471,7 @@ function renderRascunho(layout) {
   ui.rascunho.hidden = !rascunho;
   ui.rascunhoOrigem.textContent = rascunho ? `Nova versão de ${rascunho.nome}` : "";
   ui.rascunhoModelo.textContent = rascunho ? layout.nome : "";
-  const aviso = rascunho ? [rascunho.avisoArquivo, rascunho.avisoLogo].filter(Boolean).join(" ") : "";
+  const aviso = rascunho ? [rascunho.avisoArquivo, rascunho.avisoPeriodos, rascunho.avisoLogo].filter(Boolean).join(" ") : "";
   ui.rascunhoAviso.textContent = aviso;
   ui.rascunhoAviso.hidden = !aviso;
 }
@@ -462,7 +512,11 @@ function showPreview() {
   }
   const metrics = state.metrics.get(taskId) ?? null;
   const shape = state.shapes.get(taskId);
-  if (shape) return renderPreview(ui.app, { message: drawOrNotice(shape, `Job selecionado: ${shape.name}.`), metrics });
+  if (shape) {
+    const aviso = state.coberturas.get(taskId)?.message;
+    const message = drawOrNotice(shape, `Job selecionado: ${shape.name}.${aviso ? ` ${aviso}` : ""}`);
+    return renderPreview(ui.app, { message, metrics });
+  }
   mapView.clear();
   const input = state.inputs.get(taskId);
   if (!input || input.loading) {
@@ -496,6 +550,25 @@ async function loadInput(taskId, name = "arquivo") {
         : { message: `Não foi possível carregar a geometria deste job (${err.message}). Selecione o job de novo para tentar.`, retry: true },
     );
   }
+  if (isCurrent(state.selectedTaskId, taskId)) showPreview();
+}
+
+/** Coberturas dos dois anos de um job do histórico, para a prévia. */
+async function loadCoberturas(taskId) {
+  const conhecida = state.coberturas.get(taskId);
+  if (conhecida && !conhecida.retry) return;
+  const session = state.session;
+  state.coberturas.set(taskId, { loading: true });
+  let dados;
+  try {
+    const textos = await Promise.all(PERIODOS.map(async (qual) => (await api.getPeriodo(taskId, qual)).text()));
+    const [inicial, final] = textos.map(parseCobertura);
+    dados = { inicial, final };
+  } catch (err) {
+    dados = { message: "A cobertura dos dois anos não está disponível para a prévia.", retry: err.status !== 404 };
+  }
+  if (session !== state.session) return;
+  state.coberturas.set(taskId, dados);
   if (isCurrent(state.selectedTaskId, taskId)) showPreview();
 }
 
@@ -549,6 +622,7 @@ function pranchaValues() {
   // Controle adulterado (fora de 0–100) vira NaN: validatePrancha recusa com a mensagem fixa.
   const alfa = alfaFromPercent(ui.pranchaAlfa.value);
   campos.alfa_preenchimento = alfa.ok ? alfa.value : Number.NaN;
+  for (const qual of PERIODOS) campos[`ano_${qual}`] = PERIODO_UI[qual].ano.value;
   return campos;
 }
 
@@ -560,8 +634,20 @@ function pranchaCheck() {
   return logo.ok ? campos : logo;
 }
 
+/** Comparativo: o arquivo ou o ano que falta, em uma frase; vazio nos outros modelos e quando está tudo certo. */
+function periodosPendentes() {
+  if (pranchaValues().legenda !== COMPARATIVO) return "";
+  const falta = motivoPeriodos(arquivosDosPeriodos(), [state.file, state.logo?.file]);
+  const check = pranchaCheck();
+  return falta || (!check.ok && check.field?.startsWith("ano_") ? check.message : "");
+}
+
+const arquivosDosPeriodos = () => Object.fromEntries(PERIODOS.map((qual) => [qual, state.periodos[qual]?.file ?? null]));
+
 function updateSubmit() {
-  const motivo = motivoProcessar({ sending: state.sending, arquivoOk: validateUpload(state.file).ok, pranchaOk: pranchaCheck().ok });
+  const motivo = motivoProcessar({
+    sending: state.sending, arquivoOk: validateUpload(state.file).ok, pranchaOk: pranchaCheck().ok, periodos: periodosPendentes(),
+  });
   ui.submit.disabled = Boolean(motivo);
   // Durante o envio o próprio botão diz "Enviando…".
   ui.envioMotivo.textContent = state.sending ? "" : motivo || "Pronto para processar";
@@ -570,7 +656,13 @@ function updateSubmit() {
 
 /** Mensagem da prancha e o campo que a causou (aria-invalid + aria-describedby). Logo não tem `field`. */
 function mostrarErroPrancha(check) {
-  renderMessage(ui.pranchaMessage, check.ok ? "" : check.message);
+  // Ano que falta ou está errado: a mensagem fica junto do botão Processar e o campo é marcado no painel Projeto.
+  const ano = !check.ok && check.field?.startsWith("ano_");
+  for (const qual of PERIODOS) {
+    const { ano: input } = PERIODO_UI[qual];
+    marcarInvalido(input, ano && check.field === `ano_${qual}` && input.value.trim() !== "", "envio-motivo");
+  }
+  renderMessage(ui.pranchaMessage, check.ok || ano ? "" : check.message);
   const campoErro = check.ok ? null : check.field ?? "logo";
   const campos = { ...PRANCHA_INPUTS, alfa_preenchimento: ui.pranchaAlfa, logo: ui.pranchaLogo };
   for (const [nome, input] of Object.entries(campos)) marcarInvalido(input, nome === campoErro, "prancha-message");
@@ -590,6 +682,34 @@ function setLogo(file) {
   state.logo = file ? { file, url: validateLogo(file).ok ? URL.createObjectURL(file) : null } : null;
   if (!file) ui.pranchaLogo.value = "";
   pranchaChanged();
+}
+
+/** Arquivo de um ano do Comparativo; a leitura superada por outra escolha é descartada. */
+async function setPeriodo(qual, file) {
+  const atual = file ? { file, result: null } : null;
+  state.periodos[qual] = atual;
+  if (!file) PERIODO_UI[qual].arquivo.value = "";
+  pranchaChanged();
+  if (!atual || !validateUpload(file).ok) return;
+  try {
+    atual.result = parseCobertura(await file.text());
+  } catch {
+    atual.result = { ok: false, message: "Não foi possível ler o arquivo." };
+  }
+  if (state.periodos[qual] === atual) pranchaChanged();
+}
+
+function resetPeriodos() {
+  for (const qual of PERIODOS) {
+    PERIODO_UI[qual].ano.value = "";
+    setPeriodo(qual, null);
+  }
+}
+
+for (const qual of PERIODOS) {
+  const { ano, arquivo } = PERIODO_UI[qual];
+  ano.addEventListener("input", pranchaChanged);
+  arquivo.addEventListener("change", () => setPeriodo(qual, arquivo.files[0] ?? null));
 }
 
 function resetPrancha() {
@@ -626,6 +746,7 @@ function aplicarPrancha(prancha) {
   PRANCHA_INPUTS.responsavel.value = p.responsavel;
   PRANCHA_INPUTS.cor_contorno.value = p.cor_contorno.toLowerCase();
   PRANCHA_INPUTS.cor_preenchimento.value = p.cor_preenchimento.toLowerCase();
+  for (const qual of PERIODOS) PERIODO_UI[qual].ano.value = prancha?.[`ano_${qual}`] ?? "";
   for (const radio of LAYOUT_RADIOS) radio.checked = radio.value === p.legenda;
   for (const radio of ui.pranchaEstilos.querySelectorAll('input[name="prancha-estilo"]')) radio.checked = radio.value === p.estilo;
   // O controle anda de 1 em 1 %: um alfa salvo pela API com mais casas é arredondado no rascunho.
@@ -646,21 +767,33 @@ async function criarNovaVersao() {
   const gen = ++state.rascunhoGen;
   const prancha = jobPrancha(job.prancha);
   const nome = job.input_filename || "entrada.geojson";
-  state.rascunho = { gen, origem: job.task_id, nome, avisoArquivo: "", avisoLogo: "" };
+  state.rascunho = { gen, origem: job.task_id, nome, avisoArquivo: "", avisoPeriodos: "", avisoLogo: "" };
   ui.input.value = "";
   state.file = null; // setFile abaixo, já com o rascunho, refaz a tela uma vez só
   aplicarPrancha(prancha);
+  for (const qual of PERIODOS) setPeriodo(qual, null);
   setLogo(null);
   setFile(null);
   shell.mostrarCentro();
 
-  const [entrada, logo] = await Promise.allSettled([
+  const comparativo = prancha?.legenda === COMPARATIVO;
+  const [entrada, logo, ...periodos] = await Promise.allSettled([
     api.getInputArquivo(job.task_id),
     prancha?.logo ? api.getLogo(job.task_id) : Promise.resolve(null),
+    ...(comparativo ? PERIODOS.map((qual) => api.getPeriodo(job.task_id, qual)) : []),
   ]);
   if (session !== state.session || state.rascunho?.gen !== gen) return; // saiu ou outro rascunho começou
   if (logo.status === "fulfilled" && logo.value) setLogo(new File([logo.value], "logo.png", { type: "image/png" }));
   else if (logo.status === "rejected") state.rascunho.avisoLogo = "A logo do processamento anterior não está disponível; a nova versão sai sem logo.";
+  periodos.forEach((resposta, i) => {
+    const qual = PERIODOS[i];
+    if (state.periodos[qual]) return; // escolheu outro arquivo enquanto carregava: ele vale
+    if (resposta.status === "fulfilled") {
+      setPeriodo(qual, new File([resposta.value], `ano-${prancha[`ano_${qual}`]}.geojson`, { type: "application/geo+json" }));
+    } else {
+      state.rascunho.avisoPeriodos = "A cobertura dos dois anos não está mais disponível: escolha os arquivos de novo.";
+    }
+  });
   if (state.file) {
     // Escolheu outro arquivo enquanto carregava: ele vale.
   } else if (entrada.status === "fulfilled") {
@@ -676,6 +809,7 @@ async function criarNovaVersao() {
 function descartarRascunho() {
   state.rascunho = null;
   state.rascunhoGen += 1;
+  resetPeriodos();
   resetPrancha();
   ui.input.value = "";
   setFile(null);
@@ -729,6 +863,10 @@ async function submit() {
   const fields = pranchaFields(prancha.values, catalogo.estilos);
   const logo = state.logo?.file ?? null;
   const file = state.file;
+  const comparativo = prancha.values.legenda === COMPARATIVO;
+  if (comparativo && periodosPendentes()) return updateSubmit();
+  const periodos = comparativo ? arquivosDosPeriodos() : null;
+  const cobertura = { inicial: state.periodos.inicial?.result, final: state.periodos.final?.result };
   // O seletor continua ativo durante o envio: guarda a prévia deste arquivo agora
   // e, no fim, só mexe na seleção se ela ainda for este arquivo.
   const previewOf = () => (state.preview?.file === file ? state.preview.result : null);
@@ -739,12 +877,13 @@ async function submit() {
   ui.submitTexto.textContent = "Enviando…";
   renderMessage(ui.message, "");
   try {
-    const queued = await api.enqueue(file, { fields, logo });
+    const queued = await api.enqueue(file, { fields, logo, periodos });
     if (session !== state.session) return; // saiu durante o envio: nada disso é do usuário atual
     state.rascunho = null; // a nova versão virou um job; o de origem segue no histórico
     state.rascunhoGen += 1;
     const sent = before ?? previewOf();
     if (sent?.ok) state.shapes.set(queued.task_id, { name: file.name, geometry: sent.geometry, bounds: sent.bounds });
+    if (comparativo && cobertura.inicial && cobertura.final) state.coberturas.set(queued.task_id, cobertura);
     state.sending = false;
     if (state.file === file) {
       ui.input.value = "";
@@ -840,10 +979,12 @@ function signOut(message = "", kind = "error") {
   state.shapes.clear();
   state.inputs.clear();
   state.metrics.clear();
+  state.coberturas.clear();
   state.preview = null;
   state.rascunho = null;
   state.rascunhoGen += 1;
 
+  resetPeriodos();
   resetPrancha(); // personalização não passa para o próximo usuário
   shell.reset();
   ui.input.value = "";

@@ -8,7 +8,7 @@ from pathlib import Path
 from celery import Celery
 
 from geolume_worker.job import run_job
-from geolume_worker.prancha import caminho_logo
+from geolume_worker.prancha import caminho_logo, caminhos_periodos
 from geolume_worker.qgis_session import qgis_session
 from db import concluir_job, falhar_job, iniciar_job, init_db
 from integridade import conferir_artefatos
@@ -62,9 +62,11 @@ def process_job(input_path: str, job_id: str, prancha: dict | None = None) -> di
                 logger.warning("job %s não estava em started; falha recusada, causa anterior mantida", job_id)
         finally:
             # O GeoJSON de job que chegou a processar fica (retenção: 30 dias), para o preview mostrar o motivo
-            # sobre a geometria; só sai o de quem nem começou (o job continua queued). A logo sempre sai.
+            # sobre a geometria; só sai o de quem nem começou (o job continua queued). A logo sempre sai. Os dois
+            # períodos do Comparativo seguem o GeoJSON.
             if not iniciado:
-                Path(input_path).unlink(missing_ok=True)
+                for caminho in (Path(input_path), *caminhos_periodos(OUTPUT_DIR, job_id)):
+                    caminho.unlink(missing_ok=True)
             caminho_logo(OUTPUT_DIR, job_id).unlink(missing_ok=True)
         raise
     # Fora do try: banco fora daqui em diante não marca failed nem apaga nada (fica started, com os 3 artefatos).

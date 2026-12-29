@@ -56,6 +56,15 @@ export const LAYOUTS = Object.freeze(
       pagina: [297, 210], mapa: [84, 28, 205, 174], moderna: true,
       quadros: { imovel: [8, 28, 72, 40], tecnico: [8, 71, 72, 28], legenda: [8, 102, 72, 18], orientacao: [8, 123, 72, 30], tabela: [8, 156, 72, 46] },
     },
+    {
+      valor: "comparativo", nome: "Comparativo de dois anos", descricao: "Dois mapas na mesma escala, um por ano, e legenda única. Pede dois arquivos a mais.",
+      pagina: [297, 210], mapa: [10, 34, 95.5, 148], mapaFinal: [108.5, 34, 95.5, 148], moderna: false, guia: 3,
+      quadros: { imovel: null, tecnico: [207, 145, 80, 55], legenda: [207, 80, 80, 62], orientacao: null, tabela: null },
+      encarte: [207, 27, 80, 50],
+      anos: [[10, 27, 95.5, 7], [108.5, 27, 95.5, 7]], // faixa com o ano, em cima de cada mapa
+      rodapes: [[10, 182, 95.5, 18], [108.5, 182, 95.5, 18]], // escala e norte de cada mapa
+      titulos: { tecnico: "Metadados técnicos", legenda: "Legenda dos dois anos", encarte: "Encarte de localização" },
+    },
   ].map(Object.freeze),
 );
 
@@ -74,7 +83,7 @@ const MARGEM_INFERIOR = 5;
  * o corpo vai de y = 24 mm até a margem de baixo, e cada caixa vira { left, top, width, height } em %.
  * proporcao: largura/altura do corpo; fracaoMapa: altura do mapa sobre a do corpo.
  */
-export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros: configurados, encarte, titulos = {}, moderna = false, solto = false }) {
+export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros: configurados, encarte, titulos = {}, moderna = false, solto = false, mapaFinal = null, anos, rodapes }) {
   const alturaCorpo = altura - MARGEM_INFERIOR - CORPO_TOPO;
   const pct = (v) => Math.round(v * 1e4) / 100;
   const caixa = ([x, y, w, h]) => ({
@@ -87,10 +96,14 @@ export function paginaEsquema({ valor, pagina: [largura, altura], mapa, quadros:
       caixa: caixa(c),
     }));
   if (encarte) quadros.push({ nome: "encarte", titulo: titulos.encarte ?? QUADRO_TITULOS.encarte, caixa: caixa(encarte) });
+  for (const [prefixo, caixas, nomes] of [["ano", anos, ["Ano inicial", "Ano final"]], ["rodape", rodapes, ["Escala e norte", "Escala e norte"]]]) {
+    caixas?.forEach((c, i) => quadros.push({ nome: `${prefixo}-${["inicial", "final"][i]}`, titulo: nomes[i], caixa: caixa(c) }));
+  }
   return {
     proporcao: largura / alturaCorpo,
     fracaoMapa: mapa[3] / alturaCorpo,
     mapa: caixa(mapa),
+    mapaFinal: mapaFinal && caixa(mapaFinal),
     quadros,
     moderna,
     solto,
@@ -130,6 +143,9 @@ export function legendaTexto({ valor, quadros }) {
   return { lateral: "Na coluna direita", inferior: "Abaixo do mapa" }[valor] ?? "Em quadro próprio";
 }
 const LEGENDAS = LAYOUTS.map((layout) => layout.valor);
+/** Modelo com um arquivo de cobertura e um ano para cada período. */
+export const COMPARATIVO = "comparativo";
+const [ANO_MIN, ANO_MAX] = [1900, 2100];
 const COR = /^#[0-9A-Fa-f]{6}$/;
 // Controles (categoria Cc) e controles bidirecionais, recusados também no servidor.
 const CONTROLE = /[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩]/;
@@ -239,6 +255,16 @@ export function validatePrancha(fields, estilos = []) {
   const alfa = validateAlfa(fields.alfa_preenchimento);
   if (!alfa.ok) return erro("alfa_preenchimento", alfa.message);
   values.alfa_preenchimento = alfa.value;
+  if (legenda === COMPARATIVO) {
+    for (const campo of ["ano_inicial", "ano_final"]) {
+      const ano = String(fields[campo] ?? "").trim();
+      if (!/^[0-9]{4}$/.test(ano) || Number(ano) < ANO_MIN || Number(ano) > ANO_MAX) {
+        return erro(campo, `Informe o ano inicial e o ano final com quatro dígitos, entre ${ANO_MIN} e ${ANO_MAX}.`);
+      }
+      values[campo] = Number(ano);
+    }
+    if (values.ano_inicial >= values.ano_final) return erro("ano_final", "O ano inicial deve ser anterior ao ano final.");
+  }
   return { ok: true, values };
 }
 
@@ -275,7 +301,8 @@ export function polygonStyle(prancha, estilos = []) {
   return {
     color: contorno,
     fillColor: preenchimento,
-    fillOpacity: alfa8(alfa.ok ? alfa.value : PRANCHA_PADRAO.alfa_preenchimento) / 255,
+    // Comparativo: só o contorno, como no PDF, para a cobertura aparecer dentro do imóvel.
+    fillOpacity: prancha?.legenda === COMPARATIVO ? 0 : alfa8(alfa.ok ? alfa.value : PRANCHA_PADRAO.alfa_preenchimento) / 255,
     weight: estilo?.espessura_px ?? ESPESSURA_PADRAO_PX,
     opacity: 1,
   };
@@ -309,8 +336,13 @@ export function resumoEnvio(values, { estilos = [], logo = false } = {}) {
   const cores = estilo && (!mesmo(values.cor_contorno, estilo.contorno) || !mesmo(values.cor_preenchimento, estilo.preenchimento));
   itens.push({ rotulo: "Estilo", valor: estilo ? `${estilo.nome}${cores ? ", com cores personalizadas" : ""}` : "Padrão" });
   const alfa = validateAlfa(values.alfa_preenchimento);
-  itens.push({ rotulo: "Opacidade", valor: alfa.ok ? `${Math.round(alfa.value * 100)}%` : "Inválida" });
+  const opacidade = values.legenda === COMPARATIVO ? "Só o contorno neste modelo" : `${Math.round(alfa.value * 100)}%`;
+  itens.push({ rotulo: "Opacidade", valor: alfa.ok ? opacidade : "Inválida" });
   itens.push({ rotulo: "Layout", valor: layoutDe(values.legenda).nome });
+  if (values.legenda === COMPARATIVO) {
+    const anos = [values.ano_inicial, values.ano_final].map((ano) => String(ano ?? "").trim());
+    itens.push({ rotulo: "Períodos", valor: anos.every(Boolean) ? anos.join(" e ") : "Informe os dois anos" });
+  }
   if (logo) itens.push({ rotulo: "Logo", valor: "Incluída" });
   return itens;
 }

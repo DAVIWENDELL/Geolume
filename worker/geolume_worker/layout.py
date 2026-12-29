@@ -1,5 +1,6 @@
 """Layout de impressão A4 exportado para PDF: os três originais e as molduras de molduras.py."""
 
+import dataclasses
 import itertools
 import math
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 from qgis.core import (
     Qgis,
     QgsBasicNumericFormat,
+    QgsCategorizedSymbolRenderer,
     QgsCoordinateReferenceSystem,
     QgsCoordinateTransform,
     QgsExpression,
@@ -31,6 +33,7 @@ from qgis.core import (
     QgsProject,
     QgsRectangle,
     QgsRenderContext,
+    QgsRendererCategory,
     QgsSingleSymbolRenderer,
     QgsTextBufferSettings,
     QgsTextFormat,
@@ -51,7 +54,8 @@ from geolume_worker.medida import (
     quebrar_por_largura,
 )
 from geolume_worker.molduras import MOLDURAS, Caixa, Moldura
-from geolume_worker.prancha import Prancha
+from geolume_worker.periodo import Comparativo
+from geolume_worker.prancha import COMPARATIVO, Prancha
 from geolume_worker.processing import ParcelSummary
 from geolume_worker.texto import informado, texto_literal
 
@@ -105,6 +109,7 @@ _MOLDURAS_COM_GRADE = {
     "retrato": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
     "quadros": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
     "aberto": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
+    "comparativo": {"latitude_dentro": True, "longitude_no_topo": True, "contorno": True},
     # largo: por fora, a latitude passaria da margem e a longitude cruzaria os quadros logo abaixo do mapa.
     "largo": {"latitude_dentro": True, "longitude_no_topo": True},
     # moderno: por fora, a longitude passaria da margem e a latitude ficaria a 0,7 mm da coluna de quadros.
@@ -571,6 +576,73 @@ def _montar_moldura_guia(
     _autoria(layout, x, y + altura, _MARCA_MOLDURA)
 
 
+def _camada_de_cobertura(
+    nome: str, epsg: int, classes: list[tuple[str, str]], feicoes: list[tuple[int, QgsGeometry]],
+) -> QgsVectorLayer:
+    """Polígonos de um ano com a cor da classe; o atributo é o índice dela, e o nome do usuário fica só no rótulo."""
+    camada = QgsVectorLayer(f"MultiPolygon?crs=EPSG:{epsg}&field=classe:integer", nome, "memory")
+    lote = []
+    for indice, geometria in feicoes:
+        feicao = QgsFeature(camada.fields())
+        feicao.setAttributes([indice])
+        feicao.setGeometry(geometria)
+        lote.append(feicao)
+    camada.dataProvider().addFeatures(lote)
+    camada.updateExtents()
+    camada.setRenderer(QgsCategorizedSymbolRenderer("classe", [
+        QgsRendererCategory(indice, _simbolo_da_classe(cor), classe) for indice, (classe, cor) in enumerate(classes)]))
+    return camada
+
+
+def _simbolo_da_classe(cor: str) -> QgsFillSymbol:
+    # Contorno fino da própria cor: sem ele, uma linha branca apareceria entre polígonos vizinhos.
+    return QgsFillSymbol.createSimple({"color": cor, "outline_color": cor, "outline_width": "0.05",
+                                       "outline_width_unit": "MM"})
+
+
+def _montar_comparativo(
+    project: QgsProject, layout: QgsPrintLayout, mapas: tuple[QgsLayoutItemMap, QgsLayoutItemMap], moldura: Moldura,
+    summary: ParcelSummary, prancha: Prancha, classes: list[tuple[str, str]],
+) -> None:
+    """Modelo 3 do guia: ano, escala e rosa em cada quadro; encarte, legenda única e metadados na barra lateral."""
+    assert moldura.anos and moldura.rodapes and moldura.encarte and moldura.legenda and moldura.tecnico
+    anos = (f"Ano inicial: {prancha.ano_inicial}", f"Ano final: {prancha.ano_final}")
+    for mapa, texto, caixa, rodape in zip(mapas, anos, moldura.anos, moldura.rodapes):
+        _retangulo(layout, caixa, "#E8F1EC", "#000000")
+        rotulo = _label(layout, texto, 10, caixa[0], caixa[1])
+        _formatar(rotulo, 10, "#17352B", negrito=True)
+        rotulo.attemptResize(QgsLayoutSize(*caixa[2:]))
+        rotulo.setHAlign(Qt.AlignHCenter)
+        rotulo.setVAlign(Qt.AlignVCenter)
+        x, y, largura, altura = rodape
+        _retangulo(layout, rodape, "#FFFFFF", "#000000")
+        _escala_no_quadro(layout, mapa, x + 2, y + 1.2, largura - 24)
+        _rosa_dos_ventos(layout, mapa, x + largura - 15, y + (altura - 10) / 2, 10, 7)
+
+    area = _quadro(layout, moldura, moldura.encarte, "Encarte de localização")
+    _encarte_regional(project, layout, summary, area, area[2])
+
+    x, y, largura, altura = _quadro(layout, moldura, moldura.legenda, "Legenda dos dois anos")
+    _amostra(layout, prancha, x, y)
+    passo = min(5.5, (altura - 7) / len(classes))
+    for indice, (classe, cor) in enumerate(classes):
+        topo = y + 7 + indice * passo
+        _retangulo(layout, (x, topo, 8, 3.5), cor, "#5C6C65")
+        _label(layout, cortar_para_caber(layout, classe, _FONTE_PROPRIEDADES, largura - 11), _FONTE_PROPRIEDADES,
+               x + 11, topo)
+
+    x, y, largura, altura = _quadro(layout, moldura, moldura.tecnico, "Metadados técnicos")
+    _linhas_no_quadro(layout, (x, y, largura, altura), [
+        *_dados_do_imovel(layout, summary.properties, largura, 1),
+        f"SIRGAS 2000 / UTM — EPSG:{summary.epsg}",
+        f"Área: {summary.area_ha:.4f} ha · Perímetro: {summary.perimetro_m:.2f} m",
+        f"Vértices: {len(summary.vertices)} (lista no memorial)",
+        f"Períodos: {prancha.ano_inicial} e {prancha.ano_final}",
+        "Fonte: arquivos fornecidos pelo usuário",
+    ], passo=4)
+    _autoria(layout, x, y + altura, _MARCA_MOLDURA)
+
+
 def _montar_moldura(
     project: QgsProject, layout: QgsPrintLayout, mapa: QgsLayoutItemMap, moldura: Moldura, summary: ParcelSummary, title: str,
     prancha: Prancha, logo: Path | None,
@@ -946,9 +1018,14 @@ def montar_mapa(
     *,
     prancha: Prancha | None = None,
     logo: Path | None = None,
+    comparativo: Comparativo | None = None,
 ) -> tuple[QgsProject, QgsPrintLayout]:
-    """Monta a prancha; o chamador guarda o projeto enquanto usar o layout."""
+    """Monta a prancha; o chamador guarda o projeto enquanto usar o layout. comparativo: só no layout de dois anos."""
     prancha = prancha or Prancha()
+    if prancha.legenda == COMPARATIVO:
+        if comparativo is None:
+            raise ValueError("o Comparativo precisa dos dois períodos")
+        prancha = dataclasses.replace(prancha, alfa_preenchimento=0.0)  # a cobertura aparece dentro do imóvel
     if prancha.projeto:
         title = f"{prancha.projeto} — Mapa de Localização"
     # Projeto próprio por chamada: nenhum estado compartilhado entre jobs via QgsProject.instance().
@@ -983,6 +1060,25 @@ def montar_mapa(
     mapa.setScale(denominador_legivel(mapa.scale()))
     mapa.setFrameEnabled(True)
     layout.addLayoutItem(mapa)
+    if comparativo and moldura and moldura.mapa_final:
+        mapa_final = QgsLayoutItemMap(layout)
+        mapa_final.attemptMove(QgsLayoutPoint(*moldura.mapa_final[:2]))
+        mapa_final.attemptResize(QgsLayoutSize(*moldura.mapa_final[2:]))
+        mapa_final.setCrs(layer.crs())
+        mapa_final.setExtent(mapa.extent())  # mesmo tamanho e mesma extensão: escala idêntica
+        mapa_final.setFrameEnabled(True)
+        layout.addLayoutItem(mapa_final)
+        for quadro, ano, feicoes in ((mapa, prancha.ano_inicial, comparativo.inicial),
+                                     (mapa_final, prancha.ano_final, comparativo.final)):
+            cobertura = _camada_de_cobertura(f"Cobertura {ano}", summary.epsg, comparativo.classes, feicoes)
+            project.addMapLayer(cobertura)
+            quadro.setLayers([layer, cobertura])
+            quadro.setKeepLayerSet(True)
+        _faixa_titulo(layout, title, prancha, logo, moldura.moderna, guia=True)
+        _montar_comparativo(project, layout, (mapa, mapa_final), moldura, summary, prancha, comparativo.classes)
+        for quadro in (mapa, mapa_final):
+            _grade_gms(layout, quadro, **_MOLDURAS_COM_GRADE[prancha.legenda])
+        return project, layout
     if moldura:
         _enquadrar_na_area_visivel(mapa, summary.geometry_utm, moldura)  # antes dos quadros: a escala aparece neles
         _montar_moldura(project, layout, mapa, moldura, summary, title, prancha, logo)
@@ -1052,8 +1148,9 @@ def export_map_pdf(
     *,
     prancha: Prancha | None = None,
     logo: Path | None = None,
+    comparativo: Comparativo | None = None,
 ) -> Path:
-    project, layout = montar_mapa(summary, title, prancha=prancha, logo=logo)  # noqa: F841 — mantém o layout vivo
+    project, layout = montar_mapa(summary, title, prancha=prancha, logo=logo, comparativo=comparativo)  # noqa: F841 — mantém o layout vivo
     settings = QgsLayoutExporter.PdfExportSettings()
     settings.dpi = 300
     # Texto como texto (não curvas): PDF pesquisável e verificável com pdftotext.

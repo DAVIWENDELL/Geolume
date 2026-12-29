@@ -88,9 +88,10 @@ for (const cor of ["#12345", "red", "#GGGGGG", "#1234567", "12345F"]) {
 }
 
 test("LAYOUTS: os três originais e as molduras, na ordem e com os valores de prancha.py", () => {
-  assert.deepEqual(LAYOUTS.map((l) => l.valor), ["nenhuma", "lateral", "inferior", "quadros", "largo", "aberto", "retrato", "moderno"]);
+  assert.deepEqual(LAYOUTS.map((l) => l.valor), ["nenhuma", "lateral", "inferior", "quadros", "largo", "aberto", "retrato", "moderno", "comparativo"]);
   assert.deepEqual(LAYOUTS.map((l) => l.nome), [
-    "Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Compacto", "Mapa alto", "Moderno"]);
+    "Padrão", "Legenda lateral", "Legenda inferior", "Quadros à direita", "Mapa largo", "Compacto", "Mapa alto", "Moderno",
+    "Comparativo de dois anos"]);
   assert.equal(LAYOUTS[0].descricao, "Mapa, dados do imóvel, norte, escala e tabela de vértices.");
   assert.equal(LAYOUTS[1].descricao, "Legenda na coluna direita, abaixo da escala.");
   assert.equal(LAYOUTS[2].descricao, "Legenda abaixo do mapa, ao lado da tabela.");
@@ -381,8 +382,9 @@ test("prévia dos três modelos originais reproduz todos os quadros do PDF", () 
 
 test("miniaturas das molduras usam as medidas do PDF (molduras.py)", () => {
   const pdf = JSON.parse(readFileSync(new URL("../../worker/tests/fixtures/molduras.json", import.meta.url), "utf-8"));
-  const novas = Object.fromEntries(LAYOUTS.slice(3).map(({ valor, pagina, mapa, moderna, quadros, encarte = null, guia = null }) =>
-    [valor, { pagina, mapa, moderna, ...quadros, encarte, guia }]));
+  const novas = Object.fromEntries(LAYOUTS.slice(3).map((
+    { valor, pagina, mapa, moderna, quadros, encarte = null, guia = null, mapaFinal = null, anos = null, rodapes = null }) =>
+    [valor, { pagina, mapa, moderna, ...quadros, encarte, guia, mapa_final: mapaFinal, anos, rodapes }]));
   assert.deepEqual(novas, pdf);
 });
 
@@ -440,8 +442,9 @@ test("paginaEsquema: Compacto sem quadro de tabela; Moderno com faixa; originais
 });
 
 test("paginaEsquema: tudo cabe no corpo; só os módulos do Compacto e o norte do Mapa alto ficam sobre o mapa", () => {
-  const sobrepoe = (a, b) => a.left < b.left + b.width - 0.01 && b.left < a.left + a.width - 0.01 &&
-    a.top < b.top + b.height - 0.01 && b.top < a.top + a.height - 0.01;
+  // 0,02: caixas encostadas, com posição e tamanho arredondados em duas casas.
+  const sobrepoe = (a, b) => a.left < b.left + b.width - 0.02 && b.left < a.left + a.width - 0.02 &&
+    a.top < b.top + b.height - 0.02 && b.top < a.top + a.height - 0.02;
   for (const layout of LAYOUTS) {
     const e = paginaEsquema(layout);
     for (const { nome, titulo, caixa } of [{ nome: "mapa", titulo: "-", caixa: e.mapa }, ...e.quadros]) {
@@ -452,4 +455,57 @@ test("paginaEsquema: tudo cabe no corpo; só os módulos do Compacto e o norte d
     }
   }
   assert.ok(Object.isFrozen(QUADRO_TITULOS));
+});
+
+// ---- Comparativo de dois anos (Modelo 3 do guia) ----
+
+const COMPARATIVO = { ...PRANCHA_PADRAO, legenda: "comparativo", ano_inicial: "1985", ano_final: " 2024 " };
+
+test("Comparativo: os dois anos são validados como no servidor e vão no envio", () => {
+  const r = validatePrancha(COMPARATIVO);
+  assert.deepEqual([r.values.ano_inicial, r.values.ano_final], [1985, 2024]);
+  assert.deepEqual(pranchaFields(COMPARATIVO), [["legenda", "comparativo"], ["ano_inicial", 1985], ["ano_final", 2024]]);
+  for (const [campo, valor] of [["ano_inicial", ""], ["ano_inicial", "85"], ["ano_final", "2101"], ["ano_final", "1985.0"]]) {
+    const erro = validatePrancha({ ...COMPARATIVO, [campo]: valor });
+    assert.deepEqual([erro.ok, erro.field], [false, campo]);
+    assert.match(erro.message, /quatro dígitos, entre 1900 e 2100/);
+  }
+  assert.deepEqual(validatePrancha({ ...COMPARATIVO, ano_final: "1985" }),
+    { ok: false, field: "ano_final", message: "O ano inicial deve ser anterior ao ano final." });
+});
+
+test("os outros modelos ignoram os anos", () => {
+  const r = validatePrancha({ ...COMPARATIVO, legenda: "quadros", ano_inicial: "x" });
+  assert.equal(r.ok, true);
+  assert.ok(!("ano_inicial" in r.values) && !("ano_final" in r.values));
+});
+
+test("Comparativo: o imóvel sai só com o contorno, para a cobertura aparecer", () => {
+  assert.equal(polygonStyle(COMPARATIVO).fillOpacity, 0);
+  assert.ok(polygonStyle({ ...COMPARATIVO, legenda: "quadros" }).fillOpacity > 0);
+});
+
+test("paginaEsquema do Comparativo: dois mapas iguais lado a lado, com ano e rodapé, e barra lateral", () => {
+  const e = paginaEsquema(layoutDe("comparativo"));
+  assert.deepEqual([e.mapaFinal.top, e.mapaFinal.width, e.mapaFinal.height], [e.mapa.top, e.mapa.width, e.mapa.height]);
+  assert.ok(e.mapaFinal.left > e.mapa.left + e.mapa.width);
+  assert.deepEqual(e.quadros.map((q) => [q.nome, q.titulo]), [
+    ["tecnico", "Metadados técnicos"], ["legenda", "Legenda dos dois anos"], ["encarte", "Encarte de localização"],
+    ["ano-inicial", "Ano inicial"], ["ano-final", "Ano final"],
+    ["rodape-inicial", "Escala e norte"], ["rodape-final", "Escala e norte"],
+  ]);
+  assert.equal(paginaEsquema(layoutDe("quadros")).mapaFinal, null);
+});
+
+test("resumoEnvio mostra os períodos só no Comparativo", () => {
+  const periodos = (v) => resumoEnvio(v).find((i) => i.rotulo === "Períodos")?.valor;
+  assert.equal(periodos(COMPARATIVO), "1985 e 2024");
+  assert.equal(periodos({ ...COMPARATIVO, ano_final: "" }), "Informe os dois anos");
+  assert.equal(periodos(PRANCHA_PADRAO), undefined);
+});
+
+test("resumoEnvio do Comparativo não promete preenchimento", () => {
+  const opacidade = (v) => resumoEnvio(v).find((i) => i.rotulo === "Opacidade").valor;
+  assert.equal(opacidade(COMPARATIVO), "Só o contorno neste modelo");
+  assert.match(opacidade(PRANCHA_PADRAO), /%$/);
 });

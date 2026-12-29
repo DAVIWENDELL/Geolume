@@ -11,7 +11,9 @@ import pytest
 from geolume_worker.molduras import MOLDURAS
 
 FIXTURE = Path(__file__).parent / "fixtures" / "molduras.json"
-QUADROS = ("mapa", "imovel", "tecnico", "legenda", "orientacao", "tabela", "encarte")
+QUADROS = ("mapa", "imovel", "tecnico", "legenda", "orientacao", "tabela", "encarte", "mapa_final")
+# O Comparativo exige os dois períodos: o PDF dele é conferido em test_comparativo.py.
+UM_MAPA = tuple(nome for nome, m in MOLDURAS.items() if not m.mapa_final)
 
 
 def test_fixture_compartilhada_com_o_navegador():
@@ -21,7 +23,7 @@ def test_fixture_compartilhada_com_o_navegador():
 @pytest.mark.parametrize("nome", MOLDURAS)
 def test_quadros_na_margem_e_sem_sobreposicao(nome):
     moldura = MOLDURAS[nome]
-    caixas = [c for c in (getattr(moldura, q) for q in QUADROS) if c]
+    caixas = [c for c in (*(getattr(moldura, q) for q in QUADROS), *(moldura.anos or ()), *(moldura.rodapes or ())) if c]
     for x, y, w, h in caixas:
         assert x >= 5 and y >= 24 and x + w <= moldura.pagina[0] - 5 and y + h <= moldura.pagina[1] - 5
     for a, b in itertools.combinations(caixas, 2):
@@ -31,15 +33,15 @@ def test_quadros_na_margem_e_sem_sobreposicao(nome):
         assert a[0] + a[2] <= b[0] or b[0] + b[2] <= a[0] or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1], (a, b)
 
 
-# Modelos do guia do cliente: Mapa alto = Modelo 1, Quadros à direita = Modelo 2, Compacto = Modelo 4.
+# Modelos do guia do cliente com um mapa: Mapa alto = Modelo 1, Quadros à direita = Modelo 2, Compacto = Modelo 4.
 GUIA = {"retrato": 1, "quadros": 2, "aberto": 4}
 
 
 def test_so_os_modelos_do_guia_sao_marcados():
-    assert {nome: m.guia for nome, m in MOLDURAS.items() if m.guia} == GUIA
+    assert {nome: m.guia for nome, m in MOLDURAS.items() if m.guia} == {**GUIA, "comparativo": 3}
 
 
-@pytest.mark.parametrize("nome", GUIA)
+@pytest.mark.parametrize("nome", (*GUIA, "comparativo"))
 def test_modelos_do_guia_respeitam_a_margem_de_10_mm(nome):
     m = MOLDURAS[nome]
     for x, y, w, h in (c for c in (getattr(m, q) for q in QUADROS) if c):
@@ -88,10 +90,10 @@ def test_modelo_4_cobre_a_prancha_e_poe_os_modulos_nos_cantos():
     assert m.imovel is None and m.orientacao is None
 
 
-CASOS = list(itertools.product(MOLDURAS, (False, True), (6, 30)))
+CASOS = list(itertools.product(UM_MAPA, (False, True), (6, 30)))
 
 
-@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", *MOLDURAS))
+@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", *UM_MAPA))
 def test_titulo_centralizado_em_faixa_em_todos_os_modelos(qgis_app, tmp_path, nome):
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemShape
     from qgis.PyQt.QtCore import Qt
@@ -118,7 +120,7 @@ def test_titulo_centralizado_em_faixa_em_todos_os_modelos(qgis_app, tmp_path, no
 
 
 @pytest.mark.parametrize("com_logo", (False, True))
-@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", *MOLDURAS))
+@pytest.mark.parametrize("nome", ("nenhuma", "lateral", "inferior", *UM_MAPA))
 def test_responsavel_tecnico_centralizado_sob_o_titulo(qgis_app, tmp_path, nome, com_logo):
     """Mede o texto no PDF, não a caixa do rótulo: o centro da linha coincide com o centro da folha, como o título."""
     from PIL import Image
@@ -202,7 +204,7 @@ def test_pdf_da_moldura(qgis_app, tmp_path, nome, cheio, n):
         assert "de 30 vértices. Demais" in texto
 
 
-@pytest.mark.parametrize("nome", MOLDURAS)
+@pytest.mark.parametrize("nome", UM_MAPA)
 def test_rosa_dos_ventos_presente_nas_molduras(qgis_app, tmp_path, nome):
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
 
@@ -655,7 +657,7 @@ def test_fonte_e_autoria_no_mapa_largo_e_no_compacto(qgis_app, tmp_path, legenda
 _FONTE_AUTORIA_ESPERADA = {"retrato": "tecnico", "quadros": "tecnico", "largo": "imovel", "moderno": "tabela", "aberto": "tecnico"}
 
 
-@pytest.mark.parametrize("nome", MOLDURAS)
+@pytest.mark.parametrize("nome", UM_MAPA)
 def test_escopo_de_fonte_e_autoria_por_moldura(qgis_app, tmp_path, nome):
     from qgis.core import QgsLayoutItemLabel, QgsLayoutItemPicture
 
@@ -665,7 +667,7 @@ def test_escopo_de_fonte_e_autoria_por_moldura(qgis_app, tmp_path, nome):
     from geolume_worker.prancha import Prancha
     from geolume_worker.processing import process
 
-    assert set(_FONTE_AUTORIA_ESPERADA) == set(MOLDURAS)
+    assert set(_FONTE_AUTORIA_ESPERADA) == set(UM_MAPA)
     summary = process(load_input(poligonos.gerar(tmp_path / "p.geojson", 30)))
     projeto, layout = montar_mapa(summary, prancha=Prancha(legenda=nome))  # noqa: F841
     moldura = MOLDURAS[nome]

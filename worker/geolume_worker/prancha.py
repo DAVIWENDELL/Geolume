@@ -32,6 +32,10 @@ LOGO_FORMATOS = ("PNG", "JPEG")
 LOGO_ORIGEM_MAX_LADO = 10_000
 LOGO_ORIGEM_MAX_PIXELS = 25_000_000
 
+COMPARATIVO = "comparativo"  # único layout com dois períodos: exige os anos e os dois arquivos de cobertura
+ANO_MIN, ANO_MAX = 1900, 2100
+PERIODOS = ("inicial", "final")
+
 _COR = re.compile(r"#[0-9A-Fa-f]{6}")
 JOB_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 # Controles bidi (embutir, isolar, marcas LRM/RLM/ALM) e separadores de linha/parágrafo.
@@ -48,13 +52,18 @@ class Prancha:
     logo: bool = False
     estilo: str = ESTILO_PADRAO
     alfa_preenchimento: float = ALFA_PADRAO
+    ano_inicial: int | None = None  # só no Comparativo
+    ano_final: int | None = None
 
     @property
     def padrao(self) -> bool:
         return self == Prancha()
 
     def como_dict(self) -> dict:
-        return asdict(self)
+        dados = asdict(self)
+        if self.legenda != COMPARATIVO:  # os outros layouts seguem com o registro de sempre
+            del dados["ano_inicial"], dados["ano_final"]
+        return dados
 
 
 def _texto(valor, campo: str, rotulo: str) -> str | None:
@@ -78,6 +87,24 @@ def _cor(valor, padrao: str) -> str:
     return valor.upper()
 
 
+def _ano(valor) -> int:
+    if isinstance(valor, str) and re.fullmatch(r"[0-9]{4}", valor.strip()):
+        valor = int(valor)
+    if type(valor) is not int or not ANO_MIN <= valor <= ANO_MAX:
+        raise InvalidInputError(
+            "ano_invalido", f"Informe o ano inicial e o ano final com quatro dígitos, entre {ANO_MIN} e {ANO_MAX}.")
+    return valor
+
+
+def _anos(dados: dict, legenda: str) -> tuple[int | None, int | None]:
+    if legenda != COMPARATIVO:
+        return None, None
+    inicial, final = _ano(dados.get("ano_inicial")), _ano(dados.get("ano_final"))
+    if inicial >= final:
+        raise InvalidInputError("ano_invalido", "O ano inicial deve ser anterior ao ano final.")
+    return inicial, final
+
+
 def validar_prancha(dados: dict | None) -> Prancha:
     """Valida e normaliza as opções; chaves desconhecidas são ignoradas."""
     dados = dados or {}
@@ -95,6 +122,7 @@ def validar_prancha(dados: dict | None) -> Prancha:
         estilo = ESTILO_PADRAO
     if not isinstance(estilo, str) or estilo not in {e.id for e in ESTILOS}:
         raise InvalidInputError("estilo_invalido", "Estilo do polígono inválido.")
+    ano_inicial, ano_final = _anos(dados, legenda)
     return Prancha(
         projeto=_texto(dados.get("projeto"), "projeto", "Nome do projeto"),
         responsavel=_texto(dados.get("responsavel"), "responsavel", "Responsável técnico"),
@@ -104,6 +132,8 @@ def validar_prancha(dados: dict | None) -> Prancha:
         logo=logo,
         estilo=estilo,
         alfa_preenchimento=validar_alfa(dados.get("alfa_preenchimento")),
+        ano_inicial=ano_inicial,
+        ano_final=ano_final,
     )
 
 
@@ -112,6 +142,17 @@ def caminho_logo(output_dir: Path, job_id: str) -> Path:
     if not JOB_ID.fullmatch(job_id):
         raise ValueError("job_id inválido para a logo")
     return Path(output_dir) / "logos" / f"{job_id}.png"
+
+
+def caminho_periodo(output_dir: Path, job_id: str, periodo: str) -> Path:
+    """Cobertura de um dos dois anos do Comparativo: como a logo, o caminho vem só do job_id."""
+    if not JOB_ID.fullmatch(job_id) or periodo not in PERIODOS:
+        raise ValueError("job_id ou período inválido")
+    return Path(output_dir) / "periodos" / f"{job_id}-{periodo}.geojson"
+
+
+def caminhos_periodos(output_dir: Path, job_id: str) -> list[Path]:
+    return [caminho_periodo(output_dir, job_id, periodo) for periodo in PERIODOS]
 
 
 def conferir_logo_normalizada(caminho: Path) -> None:

@@ -66,12 +66,13 @@ Não criar botão para isto antes de haver suporte real: desfazer/refazer, forma
 
 ## Prancha e PDF
 
-- Escopo do guia do cliente (2026-12-29): Mapa alto, Quadros à direita e Compacto seguem os Modelos 1, 2 e 4 e devem continuar fiéis a eles; os demais têm design próprio. O Modelo 3 (dois mapas de anos diferentes) não tem correspondente. Comparação em `docs/signoff/2026-12-29-modelos-do-guia.md`.
+- Escopo do guia do cliente (2026-12-29): Mapa alto, Quadros à direita e Compacto seguem os Modelos 1, 2 e 4 e devem continuar fiéis a eles; os demais têm design próprio. O Comparativo de dois anos segue o Modelo 3. Comparação em `docs/signoff/2026-12-29-modelos-do-guia.md`.
 - Mapa: A4 paisagem, ou retrato no Mapa alto; margem de 10 mm nos modelos do guia e mínima de 5 mm nos demais; sem colisões não intencionais. Todo mapa traz fonte da geometria e a marca "Gerado pelo GeoLume", e todos têm grade SIRGAS 2000 em GMS.
 - Modelos do guia: título em faixa de 14 mm; rótulos da grade por dentro do mapa (latitude à esquerda, longitude no topo), com contorno branco para uma cruz não riscar o texto; imóvel marcado no encarte por um retângulo vermelho vazado; lista de vértices só no memorial.
   - Mapa alto: rodapé em três colunas iguais — legenda e dados do imóvel; escala e metadados; encarte regional. O norte fica sobre o mapa, no canto inferior esquerdo.
   - Quadros à direita: mapa com 70% da largura útil e três módulos empilhados — encarte e norte; legenda e dados do imóvel; escala e metadados, com o centroide.
   - Compacto: mapa em toda a área útil abaixo do título, com três módulos opacos a 6 mm da borda — encarte e norte no alto à direita; metadados embaixo à esquerda; legenda e escala embaixo à direita.
+  - Comparativo de dois anos: dois mapas iguais lado a lado, cada um com o ano em cima e escala e norte embaixo; à direita, encarte, legenda única dos dois anos e metadados. O imóvel sai só com o contorno, para a cobertura aparecer. Por isso, a cor e a opacidade do preenchimento ficam desabilitadas neste modelo, com aviso. Na prévia os dois mapas se movem juntos, e as classes aparecem na legenda abaixo da folha.
   - O nome do imóvel quebra em até três linhas (uma no Compacto); o que passar termina com reticências.
 - O contorno do imóvel nunca fica sob uma caixa opaca: se o enquadramento no mapa inteiro o levaria a menos de 2 mm de uma delas, o imóvel vai para a área livre que der a maior escala, com folga de 10% e escala legível.
 - Mapa largo e Moderno usam a mesma posição de rótulos da grade, porque por fora eles passariam da margem ou cruzariam os quadros. No Mapa largo, fonte e marca ficam no rodapé de Dados do imóvel; no Moderno, no rodapé da tabela de vértices (inteira até 7 vértices; acima disso mostra 5, com o aviso).

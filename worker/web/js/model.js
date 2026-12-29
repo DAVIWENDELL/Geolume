@@ -43,9 +43,13 @@ export function isTerminal(status) {
   return status === "completed" || status === "failed";
 }
 
-export function fileLinks(taskId) {
+/** tabela: false nos modelos em que a lista de vértices fica só no memorial. */
+export function fileLinks(taskId, { tabela = true } = {}) {
   const base = "/jobs/" + encodeURIComponent(taskId) + "/files/";
-  return FILES.map(([kind, filename, titulo, descricao]) => ({ kind, filename, titulo, descricao, href: base + kind }));
+  return FILES.map(([kind, filename, titulo, texto]) => {
+    const descricao = kind === "mapa" && !tabela ? "Prancha A4 com o polígono e a legenda. Vértices só no memorial." : texto;
+    return { kind, filename, titulo, descricao, href: base + kind };
+  });
 }
 
 export function summarize(jobs) {
@@ -109,9 +113,10 @@ export function mensagemErro(erro) {
 }
 
 /** Por que "Processar" está desabilitado, em uma frase; vazio quando pode enviar. */
-export function motivoProcessar({ sending, arquivoOk, pranchaOk }) {
+export function motivoProcessar({ sending, arquivoOk, pranchaOk, periodos = "" }) {
   if (sending) return "Enviando o arquivo…";
   if (!arquivoOk) return "Escolha um arquivo GeoJSON válido para processar.";
+  if (periodos) return periodos;
   if (!pranchaOk) return "Corrija a personalização da prancha para processar.";
   return "";
 }

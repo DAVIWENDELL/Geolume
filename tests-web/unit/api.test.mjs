@@ -50,6 +50,17 @@ test("enqueue com prancha anexa os campos e a logo", async () => {
   assert.equal(body.get("logo").name, "marca.png");
 });
 
+test("enqueue do Comparativo anexa os dois períodos; getPeriodo lê cada um do job", async () => {
+  const { impl, calls } = fakeFetch(() => json(202, { task_id: "t" }));
+  const api = createApi(impl);
+  const periodos = { inicial: new File(["{}"], "a.geojson"), final: new File(["{}"], "b.geojson") };
+  await api.enqueue(new File(["{}"], "lote.geojson"), { fields: [["ano_inicial", 1985]], periodos });
+  assert.deepEqual([...calls[0].body.keys()], ["file", "ano_inicial", "periodo_inicial", "periodo_final"]);
+  assert.equal(calls[0].body.get("periodo_final").name, "b.geojson");
+  await api.getPeriodo("a/b", "final");
+  assert.equal(calls[1].url, "/jobs/a%2Fb/periodos/final");
+});
+
 test("getJob codifica o task_id", async () => {
   const { impl, calls } = fakeFetch(() => json(200, { status: "started" }));
   await createApi(impl).getJob("a/b");

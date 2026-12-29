@@ -32,7 +32,10 @@
       56
     ],
     "moderna": false,
-    "guia": 2
+    "guia": 2,
+    "mapa_final": null,
+    "anos": null,
+    "rodapes": null
   },
   "largo": {
     "pagina": [
@@ -77,7 +80,10 @@
     ],
     "encarte": null,
     "moderna": false,
-    "guia": null
+    "guia": null,
+    "mapa_final": null,
+    "anos": null,
+    "rodapes": null
   },
   "aberto": {
     "pagina": [
@@ -112,7 +118,10 @@
       50
     ],
     "moderna": false,
-    "guia": 4
+    "guia": 4,
+    "mapa_final": null,
+    "anos": null,
+    "rodapes": null
   },
   "retrato": {
     "pagina": [
@@ -152,7 +161,10 @@
       55
     ],
     "moderna": false,
-    "guia": 1
+    "guia": 1,
+    "mapa_final": null,
+    "anos": null,
+    "rodapes": null
   },
   "moderno": {
     "pagina": [
@@ -197,6 +209,78 @@
     ],
     "encarte": null,
     "moderna": true,
-    "guia": null
+    "guia": null,
+    "mapa_final": null,
+    "anos": null,
+    "rodapes": null
+  },
+  "comparativo": {
+    "pagina": [
+      297,
+      210
+    ],
+    "mapa": [
+      10,
+      34,
+      95.5,
+      148
+    ],
+    "imovel": null,
+    "tecnico": [
+      207,
+      145,
+      80,
+      55
+    ],
+    "legenda": [
+      207,
+      80,
+      80,
+      62
+    ],
+    "orientacao": null,
+    "tabela": null,
+    "encarte": [
+      207,
+      27,
+      80,
+      50
+    ],
+    "moderna": false,
+    "guia": 3,
+    "mapa_final": [
+      108.5,
+      34,
+      95.5,
+      148
+    ],
+    "anos": [
+      [
+        10,
+        27,
+        95.5,
+        7
+      ],
+      [
+        108.5,
+        27,
+        95.5,
+        7
+      ]
+    ],
+    "rodapes": [
+      [
+        10,
+        182,
+        95.5,
+        18
+      ],
+      [
+        108.5,
+        182,
+        95.5,
+        18
+      ]
+    ]
   }
 }

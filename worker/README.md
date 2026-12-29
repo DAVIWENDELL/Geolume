@@ -119,7 +119,7 @@ Personalização da prancha (opcional; layout em Modelos, o resto nas propriedad
 - Campos, todos opcionais: nome do projeto e responsável técnico (até 100
   caracteres, sem quebras de linha nem caracteres de controle), logo da empresa
   (PNG ou JPEG, até 2 MB), cor principal (contorno) e cor de preenchimento
-  (`#RRGGBB`), layout da prancha (oito opções, em cartões com
+  (`#RRGGBB`), layout da prancha (nove opções, em cartões com
   o esquema da folha), estilo do polígono e opacidade do
   preenchimento.
 - Estilos (cartões; escolher um preenche as cores, que podem ser trocadas depois e
@@ -153,6 +153,10 @@ Personalização da prancha (opcional; layout em Modelos, o resto nas propriedad
   recusados; dimensões acima de 10 000 px ou 25 Mpx são recusadas antes de
   decodificar), gravada só normalizada (PNG, lado ≤ 1000 px) com nome derivado do
   job, nunca do nome enviado. O worker revalida as opções e a logo antes do PDF.
+- Comparativo de dois anos (`legenda=comparativo`): campos `ano_inicial` e `ano_final` e arquivos
+  `periodo_inicial` e `periodo_final` (`.geojson`), obrigatórios só nesse layout. Cada área traz a
+  propriedade `classe`. Regras e limites em `ARCHITECTURE.md`. `GET /jobs/{task_id}/periodos/{inicial|final}`
+  devolve o arquivo com o mesmo acesso do job (404 "Período não disponível").
 - `GET /jobs/{task_id}/logo` exige sessão e o mesmo acesso do job (404 "Job não
   encontrado" para outro usuário ou tenant; 404 "Logo não disponível" se o job não
   tem logo). A resposta de `/jobs` traz `prancha` com a URL da logo, sem caminhos.
@@ -170,15 +174,17 @@ Layouts da prancha (mapa.pdf):
   arredondada para cima com dois algarismos. A barra de escala reduz o número de
   segmentos quando os números não cabem entre as marcas (mínimo de 1,5 mm entre eles). Em coluna estreita a tabela traz só E e N;
   azimute e distância ficam no memorial.
+- `comparativo` (Comparativo de dois anos) segue o Modelo 3: dois mapas iguais (`mapa` e `mapa_final`), montados em
+  `_montar_comparativo`. O imóvel sai só com o contorno.
 - `retrato`, `quadros` e `aberto` seguem os Modelos 1, 2 e 4 do guia do cliente (campo `guia` em `molduras.py`): margem
   de 10 mm e montagem em `_montar_moldura_guia`. Mudança neles se compara com o guia; ver
   `docs/signoff/2026-12-29-modelos-do-guia.md`. As outras molduras têm design próprio.
 - No Compacto (`aberto`) e no Mapa alto (`retrato`, por causa do norte), o backend reenquadra a geometria na área livre
   de maior escala quando uma caixa opaca cobriria o contorno do imóvel; por isso, a escala pode ficar menor.
   `tests/test_enquadramento_visivel.py` verifica o contorno nos PDFs renderizados a 300 dpi.
-- Fonte da geometria e marca "Gerado pelo GeoLume" saem nos oito layouts. Nas molduras: `retrato`, `quadros` e `aberto`
+- Fonte da geometria e marca "Gerado pelo GeoLume" saem em todos os layouts. Nas molduras: `retrato`, `quadros`, `aberto` e `comparativo`
   no quadro de metadados, `moderno` no rodapé da tabela e `largo` no rodapé de "Dados do imóvel".
-- Encarte regional nas molduras `retrato`, `quadros` e `aberto`: Brasil e UF destacada a partir da malha IBGE 2025
+- Encarte regional nas molduras `retrato`, `quadros`, `aberto` e `comparativo`: Brasil e UF destacada a partir da malha IBGE 2025
   generalizada, retângulo vermelho vazado no centroide indicativo e atribuição/limitação impressas no próprio encarte.
   A malha está incluída em `geolume_worker/assets/ibge/`; ver `README.md` desse diretório. A indicação não representa
   limite cadastral.
@@ -294,7 +300,7 @@ aparecem num recarregamento normal, sem Ctrl+F5.
   (vale também sem o cabeçalho de CSRF, com `Content-Length` ou chunked); nada é
   gravado nem registrado. Com sessão, o CSRF e o limite abaixo continuam valendo.
 - Upload: o GeoJSON tem limite de 10 MB e a logo de 2 MB. `POST /jobs` recusa com
-  413 "Arquivo maior que 10 MB."; `POST /jobs/async` (GeoJSON + logo) limita o
+  413 "Arquivo maior que 10 MB."; `POST /jobs/async` (GeoJSON, logo e períodos) limita o
   envio inteiro a 12 MB ("Envio maior que 12 MB.") e cada arquivo ao seu limite
   ("Arquivo maior que 10 MB.", "Logo maior que 2 MB."), no servidor, sem depender
   do navegador. `Content-Length` acima do limite

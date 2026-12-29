@@ -9,8 +9,10 @@ import { PRANCHA_PADRAO, polygonStyle, validateAlfa } from "./prancha.js";
 // e o mapa-base nunca passa do polígono (tilePane do Leaflet = 200, overlayPane = 400).
 const PANE_BASE = "geolume-base";
 const PANE_POLIGONO = "geolume-poligono";
+const PANE_COBERTURA = "geolume-cobertura"; // Comparativo: entre o mapa-base e o polígono
 const Z_BASE = 200;
 const Z_POLIGONO = 400;
+const Z_COBERTURA = 300;
 const CLASSE = "geolume-poligono";
 
 const catalogoOuVazio = (catalogo) => (Array.isArray(catalogo?.camadas) ? catalogo : CATALOGO_VAZIO);
@@ -27,17 +29,20 @@ function baseInicial(catalogo) {
  * onChange({ visible, view, tilesFailed }) roda a cada mudança, para o painel e a legenda.
  * view = { base, polygon, opacity } vale para todas as geometrias até o reset; opacity é o
  * alfa da prancha (0–1). catalogo: o de parseCatalogo; até ele chegar (setCatalogo), nenhum tile.
+ * onMove({ center, zoom }) avisa cada mudança de vista, para outro mapa acompanhar.
  * onZoom(nível | null) acompanha o zoom; rodaDoMouse() diz, ao criar o mapa, se a roda dá zoom.
  */
 export function createMapView(
   container,
-  { leaflet, onChange = () => {}, onZoom = () => {}, rodaDoMouse = () => false, catalogo = CATALOGO_VAZIO } = {},
+  { leaflet, onChange = () => {}, onZoom = () => {}, onMove = () => {}, rodaDoMouse = () => false, catalogo = CATALOGO_VAZIO } = {},
 ) {
   const lib = () => leaflet ?? globalThis.L;
   let cat = catalogoOuVazio(catalogo);
   let map = null;
   let tiles = null;
   let layer = null;
+  let cobertura = []; // [{ cor, geometry }] do Comparativo
+  let camadaCobertura = null;
   let bounds = null;
   let prancha = { ...PRANCHA_PADRAO };
   const viewPadrao = () => ({ base: baseInicial(cat), polygon: true, opacity: PRANCHA_PADRAO.alfa_preenchimento });
@@ -70,7 +75,7 @@ export function createMapView(
     // Só raster disponível com https; o resto (inclusive "nenhum") não pede nada à rede.
     if (!map || !camadaAtivavel(camada) || camada.tipo !== "raster") return;
     try {
-      pane(PANE_BASE, Math.min(Z_BASE + ordemDe(camada), Z_POLIGONO - 1));
+      pane(PANE_BASE, Math.min(Z_BASE + ordemDe(camada), Z_COBERTURA - 1));
       const current = lib().tileLayer(camada.url, {
         pane: PANE_BASE,
         maxZoom: camada.max_zoom ?? undefined,
@@ -92,12 +97,13 @@ export function createMapView(
   function discard() {
     try {
       layer?.remove();
+      camadaCobertura?.remove();
       tiles?.remove();
       map?.remove();
     } catch {
       // Leaflet em estado inconsistente: basta soltar as referências.
     }
-    map = tiles = layer = bounds = null;
+    map = tiles = layer = camadaCobertura = bounds = null;
     tilesFailed = false;
     container.hidden = true;
     onZoom(null);
@@ -130,6 +136,19 @@ export function createMapView(
     else layer.remove();
   }
 
+  function applyCobertura() {
+    camadaCobertura?.remove();
+    camadaCobertura = null;
+    if (!map || !cobertura.length) return;
+    pane(PANE_COBERTURA, Z_COBERTURA);
+    const features = cobertura.map(({ cor, geometry }) => ({ type: "Feature", properties: { cor }, geometry }));
+    camadaCobertura = lib().geoJSON({ type: "FeatureCollection", features }, {
+      pane: PANE_COBERTURA,
+      interactive: false,
+      style: ({ properties: { cor } }) => ({ color: cor, weight: 0.5, fillColor: cor, fillOpacity: 1 }),
+    }).addTo(map);
+  }
+
   /** Cores, espessura e alfa juntos, numa chamada só. */
   function applyStyle() {
     layer?.setStyle(estilo());
@@ -153,10 +172,12 @@ export function createMapView(
         if (!map) {
           map = L.map(container, { scrollWheelZoom: rodaDoMouse() });
           map.on?.("zoomend", () => onZoom(map.getZoom()));
+          map.on?.("moveend", () => map && !container.hidden && onMove({ center: map.getCenter(), zoom: map.getZoom() }));
           const poligono = cat.camadas.find((c) => c.id === "poligono");
           pane(PANE_POLIGONO, Z_POLIGONO + Math.max(0, ordemDe(poligono)));
           applyBase();
         }
+        applyCobertura();
         layer?.remove();
         layer = L.geoJSON(geometry, { pane: PANE_POLIGONO, style: { className: CLASSE, ...estilo() }, interactive: false });
         bounds = nextBounds;
@@ -210,6 +231,23 @@ export function createMapView(
       changed();
     },
 
+    /** Áreas classificadas de um ano ([{ cor, geometry }]), desenhadas no próximo show(). */
+    setCobertura(feicoes) {
+      cobertura = feicoes ?? [];
+      if (!cobertura.length) applyCobertura();
+    },
+
+    /** Vai para a vista do outro mapa do Comparativo; nada muda se já estiver nela (a menos de 1 px). */
+    acompanhar({ center, zoom }) {
+      if (!pronto()) return;
+      if (map.getZoom() === zoom) {
+        const [a, b] = [map.project(map.getCenter()), map.project(center)];
+        if (Math.hypot(a.x - b.x, a.y - b.y) < 1) return;
+      }
+      map.setView(center, zoom, { animate: false });
+      enquadrado = false;
+    },
+
     /** Enquadra a geometria atual (mesmo com o polígono oculto). */
     fit() {
       if (!pronto()) return false;
@@ -258,7 +296,8 @@ export function createMapView(
 
     clear() {
       layer?.remove();
-      layer = null;
+      camadaCobertura?.remove();
+      layer = camadaCobertura = null;
       bounds = null;
       container.hidden = true;
       onZoom(null);
@@ -268,10 +307,46 @@ export function createMapView(
     /** Logout: escolhas e estilo voltam ao padrão e o mapa é descartado (recriado na próxima geometria). */
     reset() {
       discard();
+      cobertura = [];
       prancha = { ...PRANCHA_PADRAO };
       view = viewPadrao();
       baseEscolhida = false;
       changed();
+    },
+  };
+}
+
+/**
+ * Os dois mapas do Comparativo com a interface de um só (createMapView). O principal responde pelo estado; o final só
+ * aparece entre setComparacao({ inicial, final }) e setComparacao(null), com a mesma geometria e os mesmos comandos.
+ */
+export function createDualView(principal, final) {
+  let comparando = false;
+  const nosDois = (metodo) => (...args) => {
+    const resposta = principal[metodo](...args);
+    final[metodo](...args);
+    return resposta;
+  };
+  const comandos = ["setCatalogo", "setBase", "setPolygonVisible", "setStyle", "fit", "center", "zoomBy", "setReserva",
+    "resize", "clear", "reset"];
+  return {
+    ...Object.fromEntries(comandos.map((metodo) => [metodo, nosDois(metodo)])),
+    get available() {
+      return principal.available;
+    },
+    get state() {
+      return principal.state;
+    },
+    setComparacao(coberturas) {
+      comparando = Boolean(coberturas);
+      principal.setCobertura(coberturas?.inicial ?? []);
+      final.setCobertura(coberturas?.final ?? []);
+    },
+    show(geometry, bounds) {
+      const ok = principal.show(geometry, bounds);
+      if (ok && comparando) final.show(geometry, bounds);
+      else final.clear();
+      return ok;
     },
   };
 }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createMapView } from "../../worker/web/js/map.js";
+import { createDualView, createMapView } from "../../worker/web/js/map.js";
 import { readFileSync } from "node:fs";
 import { CATALOGO_VAZIO, atribuicaoHtml, parseCatalogo } from "../../worker/web/js/layers.js";
 import { polygonStyle } from "../../worker/web/js/prancha.js";
@@ -560,4 +560,71 @@ test("mudança de tamanho reenquadra só enquanto ninguém mexeu no mapa", () =>
   view.fit();
   view.resize();
   assert.equal(mapa().fits.length, 4);
+});
+
+// ---- Comparativo de dois anos ----
+
+const COBERTURA = [{ classe: "Pastagem", cor: "#EDDE8E", geometry: GEOMETRY }];
+
+test("cobertura: desenhada abaixo do polígono, opaca, com a cor da classe, e trocada sem acumular", () => {
+  const { log, view } = setup();
+  view.setCobertura(COBERTURA); // antes do mapa existir: vale quando ele nascer
+  assert.equal(log.shapes.length, 0);
+  view.show(GEOMETRY, BOUNDS);
+  const [cobertura, poligono] = log.shapes;
+  assert.equal(cobertura.onMap && poligono.onMap, true);
+  const panes = log.maps[0].panes;
+  assert.ok(Number(panes[cobertura.options.pane].style.zIndex) < Number(panes[poligono.options.pane].style.zIndex));
+  assert.ok(Number(panes[cobertura.options.pane].style.zIndex) > 200);
+  const estilo = cobertura.options.style(cobertura.geometry.features[0]);
+  assert.deepEqual([estilo.fillColor, estilo.fillOpacity], ["#EDDE8E", 1]);
+  view.setCobertura([]);
+  assert.equal(cobertura.onMap, false);
+  view.clear();
+  assert.equal(log.shapes.filter((s) => s.onMap).length, 0);
+});
+
+function dupla() {
+  const a = setup();
+  const b = setup();
+  return { a, b, dual: createDualView(a.view, b.view) };
+}
+
+test("sem comparação só o primeiro mapa existe", () => {
+  const { a, b, dual } = dupla();
+  dual.setBase("nenhum");
+  assert.equal(dual.show(GEOMETRY, BOUNDS), true);
+  assert.deepEqual([a.log.maps.length, b.log.maps.length], [1, 0]);
+  assert.equal(b.container.hidden, true);
+});
+
+test("na comparação os dois mapas têm o mesmo enquadramento, e sair dela esconde o segundo", () => {
+  const { a, b, dual } = dupla();
+  dual.setComparacao({ inicial: COBERTURA, final: [] });
+  assert.equal(dual.show(GEOMETRY, BOUNDS), true);
+  assert.deepEqual(a.log.maps[0].fits, b.log.maps[0].fits);
+  assert.equal(b.container.hidden, false);
+  assert.deepEqual([a.log.shapes.length, b.log.shapes.length], [2, 1]); // cobertura + polígono; só polígono
+  dual.setPolygonVisible(false);
+  assert.equal(b.view.state.view.polygon, false);
+  dual.setComparacao(null);
+  dual.show(GEOMETRY, BOUNDS);
+  assert.equal(b.container.hidden, true);
+  assert.equal(a.log.shapes.filter((s) => s.onMap).length, 0); // cobertura saiu e o polígono segue oculto
+});
+
+test("mover um mapa leva o outro à mesma vista, sem vaivém", () => {
+  const vistas = [];
+  const { log, view } = setup({ onMove: (v) => vistas.push(v) });
+  view.show(GEOMETRY, BOUNDS);
+  const mapa = log.maps[0];
+  const idas = [];
+  Object.assign(mapa, {
+    getZoom: () => 12, getCenter: () => ({ lat: -15.8, lng: -47.9 }),
+    project: ({ lat, lng }) => ({ x: lng * 1000, y: lat * 1000 }), setView: (c, z, o) => idas.push([c, z, o]),
+  });
+  view.acompanhar({ center: { lat: -15.8, lng: -47.9 }, zoom: 12 });
+  assert.deepEqual(idas, []); // já está lá
+  view.acompanhar({ center: { lat: -15.7, lng: -47.9 }, zoom: 13 });
+  assert.deepEqual(idas, [[{ lat: -15.7, lng: -47.9 }, 13, { animate: false }]]);
 });

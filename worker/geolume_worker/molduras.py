@@ -26,6 +26,11 @@ class Moldura:
     # Modelo do guia de layout do cliente que esta moldura segue (margem de 10 mm). Nesses modelos: encarte (com o
     # norte, se não houver orientacao), legenda (com os dados do imóvel ou a escala) e tecnico (metadados).
     guia: int | None = None
+    # Comparativo: `mapa` é o quadro do ano inicial e `mapa_final`, do mesmo tamanho, o do ano final. Cada um tem em
+    # cima a faixa do ano e embaixo o rodapé com a própria escala e a própria rosa dos ventos (inicial, final).
+    mapa_final: Caixa | None = None
+    anos: tuple[Caixa, Caixa] | None = None
+    rodapes: tuple[Caixa, Caixa] | None = None
 
 
 MOLDURAS = {
@@ -51,5 +56,12 @@ MOLDURAS = {
     "moderno": Moldura(
         PAISAGEM, mapa=(84, 28, 205, 174), imovel=(8, 28, 72, 40), tecnico=(8, 71, 72, 28),
         legenda=(8, 102, 72, 18), orientacao=(8, 123, 72, 30), tabela=(8, 156, 72, 46), moderna=True,
+    ),
+    # Modelo 3 do guia: dois quadros de ~35% da largura útil, de escala idêntica, e barra lateral única à direita.
+    "comparativo": Moldura(
+        PAISAGEM, mapa=(10, 34, 95.5, 148), imovel=None, tecnico=(207, 145, 80, 55),
+        legenda=(207, 80, 80, 62), orientacao=None, tabela=None, encarte=(207, 27, 80, 50), guia=3,
+        mapa_final=(108.5, 34, 95.5, 148), anos=((10, 27, 95.5, 7), (108.5, 27, 95.5, 7)),
+        rodapes=((10, 182, 95.5, 18), (108.5, 182, 95.5, 18)),
     ),
 }

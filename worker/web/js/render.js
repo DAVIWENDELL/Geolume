@@ -157,7 +157,7 @@ export function renderDetail(root, job, view = {}) {
 
   const links = q('[data-testid="detail-links"]');
   const completed = job.status === "completed";
-  links.replaceChildren(...(completed ? fileLinks(job.task_id).map(docCard) : []));
+  links.replaceChildren(...(completed ? fileLinks(job.task_id, { tabela: Boolean(layoutDe(job.prancha?.legenda).quadros.tabela) }).map(docCard) : []));
   q("[data-docs-hint]").textContent = completed
     ? ""
     : job.status === "failed"
@@ -243,7 +243,7 @@ function icone(nome, classe = "") {
 }
 
 /** Desenho esquemático da folha: só título, área do mapa e quadros, nas posições do PDF. Sem nenhum mapa. */
-function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna, solto, guia }) {
+function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna, solto, guia, mapaFinal, anos = [], rodapes = [] }) {
   const svg = document.createElementNS(SVG, "svg");
   svg.setAttribute("class", "mini");
   svg.setAttribute("viewBox", `0 0 ${largura} ${altura}`);
@@ -259,6 +259,15 @@ function miniatura({ pagina: [largura, altura], mapa, quadros, encarte, moderna,
   ret(svg, "mini-faixa", ...(guia ? [10, 10, largura - 20, 14] : [8, 6, largura - 16, 18])); // guia: margem de 10 mm
   ret(svg, "mini-titulo", largura * 0.18, guia ? 12 : 8, largura * 0.64, 6);
   ret(svg, "mini-mapa", ...mapa);
+  if (mapaFinal) ret(svg, "mini-mapa", ...mapaFinal);
+  for (const [x, y, w, h] of anos) {
+    ret(svg, "mini-quadro", x, y, w, h);
+    ret(svg, "mini-cabeca", x + w * 0.35, y + 1.5, w * 0.3, 4);
+  }
+  for (const [x, y, w, h] of rodapes) {
+    ret(svg, "mini-quadro", x, y, w, h);
+    ret(svg, "mini-linha", x + 4, y + 8, w * 0.5, 2.4);
+  }
   for (const [nome, caixa] of Object.entries(quadros)) {
     if (!caixa) continue;
     const [x, y, w, h] = caixa;
@@ -301,6 +310,7 @@ function renderPagina(doc, folha, esquema) {
   corpo.style.setProperty("--proporcao", String(esquema.proporcao));
   corpo.style.setProperty("--fracao-mapa", String(esquema.fracaoMapa));
   posicao(doc.querySelector('[data-testid="preview-map"]'), esquema.mapa);
+  posicao(doc.querySelector('[data-testid="preview-map-final"]'), esquema.mapaFinal ?? esquema.mapa);
   doc.querySelector("[data-quadros]").replaceChildren(...esquema.quadros.map(({ nome, titulo, caixa }) => {
     const atributos = { class: "quadro", "data-quadro": nome };
     if (nome === "autoria") atributos["aria-label"] = "Autoria: Gerado pelo GeoLume";
@@ -310,6 +320,32 @@ function renderPagina(doc, folha, esquema) {
     quadro.append(el("span", { class: "quadro-titulo" }, titulo));
     return quadro;
   }));
+}
+
+/** Comparativo: o ano em cima de cada mapa, no nome acessível deles e as classes na legenda embaixo da folha.
+ *  anos: [inicial, final] ou null fora do Comparativo; classes: [[nome, cor]]. */
+export function renderComparativo(doc, anos, classes = []) {
+  const [inicial, final] = ["Ano inicial", "Ano final"].map((rotulo, i) => (anos?.[i] ? `${rotulo}: ${anos[i]}` : rotulo));
+  doc.querySelector('[data-testid="preview-map"]').setAttribute("aria-label", anos ? `Mapa da pré-visualização, ${inicial}` : "Mapa da pré-visualização");
+  doc.querySelector('[data-testid="preview-map-final"]').setAttribute("aria-label", `Mapa da pré-visualização, ${final}`);
+  for (const [nome, texto] of [["ano-inicial", inicial], ["ano-final", final]]) {
+    const titulo = doc.querySelector(`[data-quadro="${nome}"] .quadro-titulo`);
+    if (titulo) titulo.textContent = texto;
+  }
+  const lista = doc.querySelector('[data-testid="classes-legenda"]');
+  lista.hidden = !classes.length;
+  lista.replaceChildren(...classes.map(([nome, cor]) => {
+    const item = el("li", { "data-kind": "classe" }, nome);
+    item.style.setProperty("--classe", cor);
+    return item;
+  }));
+}
+
+/** Situação do arquivo de um ano do Comparativo ({ estado, texto } de periodoStatus). */
+export function renderPeriodo(root, { estado, texto }) {
+  root.dataset.estado = estado;
+  const status = root.querySelector("[data-periodo-status]");
+  if (status.textContent !== texto) status.textContent = texto;
 }
 
 /** Cartões de layout, uma vez: um rádio por layout, nome como rótulo e descrição acessível. */

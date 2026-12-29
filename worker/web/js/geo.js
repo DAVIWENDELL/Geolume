@@ -56,11 +56,10 @@ function polygonRings(geometry) {
   return geometry.coordinates;
 }
 
-function checkCrs(data) {
+export function crsAceito(data) {
   const name = data?.crs?.properties?.name;
-  if (typeof name !== "string") return; // sem CRS declarado: GeoJSON é WGS 84
-  const code = /CRS84$/i.test(name) ? "CRS84" : name.match(/EPSG:+(\d+)$/i)?.[1];
-  if (!CRS_ACEITOS.has(code)) fail("crs_nao_suportado");
+  if (typeof name !== "string") return true; // sem CRS declarado: GeoJSON é WGS 84
+  return CRS_ACEITOS.has(/CRS84$/i.test(name) ? "CRS84" : name.match(/EPSG:+(\d+)$/i)?.[1]);
 }
 
 function readRing(ring) {
@@ -180,7 +179,7 @@ export function parseGeoJsonPreview(text) {
     const rings = polygonRings(singleGeometry(data));
     if (rings.length === 0) fail("geometria_invalida");
     if (rings.length > 1) fail("poligono_com_furos");
-    checkCrs(data);
+    if (!crsAceito(data)) fail("crs_nao_suportado");
     const ring = readRing(rings[0]);
     if (ring.length - 1 > MAX_VERTICES) fail("excesso_de_vertices");
     if (!isSimpleRing(ring)) fail("geometria_invalida");

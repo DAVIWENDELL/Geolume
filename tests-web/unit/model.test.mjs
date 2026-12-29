@@ -108,6 +108,12 @@ test("isCurrent compara a selecao com a resposta", () => {
 
 // ---- Tela do cliente: downloads e etapa do arquivo -------------------------------------
 
+test("fileLinks: o mapa só promete a tabela de vértices quando o modelo a tem", () => {
+  const mapa = (opcoes) => fileLinks("t", opcoes)[0].descricao;
+  assert.equal(mapa(), "Prancha A4 com o polígono, a tabela de vértices e a legenda.");
+  assert.equal(mapa({ tabela: false }), "Prancha A4 com o polígono e a legenda. Vértices só no memorial.");
+});
+
 test("fileLinks traz título e descrição de cada documento; memorial sempre preliminar", () => {
   const links = fileLinks("t");
   assert.deepEqual(links.map((l) => l.titulo), ["Mapa PDF", "Memorial descritivo preliminar", "Resultado JSON"]);
@@ -142,6 +148,8 @@ test("motivoProcessar explica por que o botão está desabilitado; vazio quando 
   assert.equal(motivoProcessar({ sending: false, arquivoOk: false, pranchaOk: true }), "Escolha um arquivo GeoJSON válido para processar.");
   assert.equal(motivoProcessar({ sending: false, arquivoOk: true, pranchaOk: false }), "Corrija a personalização da prancha para processar.");
   assert.equal(motivoProcessar({ sending: false, arquivoOk: true, pranchaOk: true }), "");
+  // Comparativo: o que falta nos períodos vem antes da mensagem geral da prancha.
+  assert.equal(motivoProcessar({ sending: false, arquivoOk: true, pranchaOk: false, periodos: "Falta o ano final." }), "Falta o ano final.");
 });
 
 test("mensagemErro tira o código interno do motivo e mantém o texto para quem lê", () => {

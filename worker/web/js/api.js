@@ -68,12 +68,16 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
     removerAvatar: () => request("/auth/me/avatar", { method: "DELETE" }),
     /** Catálogo de camadas e estilos; 401 passa pelo onUnauthorized como qualquer outra rota. */
     getCamadas: () => request("/camadas"),
-    /** prancha: { fields: [[campo, valor]], logo: File | null }; sem ela, só o GeoJSON vai. */
-    enqueue(file, { fields = [], logo = null } = {}) {
+    /** prancha: { fields: [[campo, valor]], logo: File | null }; sem ela, só o GeoJSON vai.
+     *  periodos: { inicial, final } (File), só no Comparativo. */
+    enqueue(file, { fields = [], logo = null, periodos = null } = {}) {
       const form = new FormData();
       form.append("file", file, file.name);
       for (const [campo, valor] of fields) form.append(campo, valor);
       if (logo) form.append("logo", logo, logo.name);
+      if (periodos) {
+        for (const qual of ["inicial", "final"]) form.append(`periodo_${qual}`, periodos[qual], periodos[qual].name);
+      }
       return request("/jobs/async", { method: "POST", body: form });
     },
     getJob: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}`),
@@ -83,6 +87,8 @@ export function createApi(fetchImpl = globalThis.fetch.bind(globalThis), { onUna
     getInputArquivo: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}/input`, undefined, { blob: true }),
     /** Logo do job (PNG já normalizado pelo servidor). */
     getLogo: (taskId) => request(`/jobs/${encodeURIComponent(taskId)}/logo`, undefined, { blob: true }),
+    /** GeoJSON de um ano do Comparativo ("inicial" ou "final"), com os mesmos bytes. */
+    getPeriodo: (taskId, qual) => request(`/jobs/${encodeURIComponent(taskId)}/periodos/${qual}`, undefined, { blob: true }),
     async listJobs(limit = 20) {
       const body = await request(`/jobs?limit=${limit}`);
       return Array.isArray(body.jobs) ? body.jobs : [];
